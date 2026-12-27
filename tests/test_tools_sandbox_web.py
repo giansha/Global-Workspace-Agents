@@ -1,0 +1,348 @@
+"""Tests for ToolRegistry, sandbox safety, web tools, and cognitive tools."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import signal
+import time
+
+import httpx
+import pytest
+
+from gwa.config import GWAConfig
+from gwa.storage.db import StateStore
+from gwa.tools import (
+    ToolRegistry,
+    ToolResult,
+    ToolSpec,
+    build_cognitive_tools,
+    build_sandbox_tools,
+    build_web_tools,
+    extract_readable_text,
+)
+import gwa.tools.web as web_module
+
+
+@pytest.mark.asyncio
+async def test_registry_schemas_filtering_and_error_handling():
+    reg = ToolRegistry()
+
+    async def echo(text: str) -> ToolResult:
+        return ToolResult(success=True, output=text, summary=f"echoed {len(text)}")
+
+    def sync_mutator(name: str) -> ToolResult:
+        return ToolResult(success=True, output=name, summary="mutated")
+
+    reg.register(
+        ToolSpec(
+            name="echo",
+            description="Echo text",
+            parameters={"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
+            handler=echo,
+            mutates_workspace=False,
+        )
+    )
+    reg.register(
+        ToolSpec(
+            name="mutate",
+            description="Mutate workspace",
+            parameters={"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
+            handler=sync_mutator,
+            mutates_workspace=True,
+        )
+    )
+
+    assert len(reg.openai_schemas()) == 2
+    filtered = reg.openai_schemas(allowed_names={"echo"})
+    assert [s["function"]["name"] for s in filtered] == ["echo"]
+    assert reg.is_workspace_mutating("echo") is False
+    assert reg.is_workspace_mutating("mutate") is True
+    assert reg.is_workspace_mutating("missing") is False
+
+    ok = await reg.execute("echo", {"text": "hi"})
+    assert ok.success is True and ok.output == "hi"
+
+    mut = await reg.execute("mutate", {"name": "a.txt"})
+    assert mut.success is True and mut.mutates_workspace is True
+
+    unknown = await reg.execute("nope", {})
+    assert unknown.success is False and "unknown" in unknown.output.lower()
+
+    bad_args = await reg.execute("echo", {"wrong": 1})
+    assert bad_args.success is False and "invalid arguments" in bad_args.output.lower()
+
+
+@pytest.mark.asyncio
+async def test_sandbox_blocks_traversal_and_symlink_escape(tmp_path):
+    """Covers Review Focus #1 (part 1): symlink escape blocked via Path.resolve()."""
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    outside = tmp_path / "secret.txt"
+    outside.write_text("TOP_SECRET", encoding="utf-8")
+    os.symlink(outside, ws / "escape_link.txt")
+    os.symlink(outside_dir, ws / "escape_dir")
+
+    reg = ToolRegistry()
+    for t in build_sandbox_tools(ws, GWAConfig(agent_home=tmp_path)):
+        reg.register(t)
+
+    r1 = await reg.execute("read_file", {"path": "../secret.txt"})
+    assert r1.success is False
+    r2 = await reg.execute("read_file", {"path": "escape_link.txt"})
+    assert r2.success is False
+    r_abs = await reg.execute("read_file", {"path": str(outside)})
+    assert r_abs.success is False
+    r_write_esc = await reg.execute("write_file", {"path": "escape_dir/pwn.txt", "content": "x"})
+    assert r_write_esc.success is False
+    assert not (outside_dir / "pwn.txt").exists()
+
+    r3 = await reg.execute("write_file", {"path": "notes/hi.md", "content": "hello"})
+    assert r3.success is True
+    r4 = await reg.execute("read_file", {"path": "notes/hi.md"})
+    assert r4.success is True and r4.output == "hello"
+
+    r_list = await reg.execute("list_files", {})
+    assert r_list.success is True
+    assert "notes/hi.md" in r_list.output
+    assert "escape_link.txt" not in r_list.output
+    assert "escape_dir" not in r_list.output
+
+
+@pytest.mark.asyncio
+async def test_run_shell_kills_process_group_on_timeout_and_blocks_denylist(tmp_path, monkeypatch):
+    """Covers Review Focus #1 (part 2): timeout kills child process tree cleanly."""
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    monkeypatch.setenv("GWA_API_KEY", "sk-super-secret-do-not-leak")
+    cfg = GWAConfig(agent_home=tmp_path, shell_timeout_sec=1, shell_max_output_bytes=200)
+    reg = ToolRegistry()
+    for t in build_sandbox_tools(ws, cfg):
+        reg.register(t)
+
+    for cmd in ("rm -rf /", "sudo ls", "mkfs.ext4 /dev/sda", "dd if=/dev/zero of=/tmp/x", ":(){ :|:& };:"):
+        blocked = await reg.execute("run_shell", {"command": cmd})
+        assert blocked.success is False and "blocked" in blocked.output.lower()
+
+    pid_file = ws / "child.pid"
+    timed_out = await reg.execute(
+        "run_shell",
+        {
+            "command": (
+                f"python3 -c 'import os, time; open(\"{pid_file}\", \"w\").write(str(os.getpid())); "
+                "time.sleep(30)' & wait"
+            ),
+            "timeout_sec": 1,
+        },
+    )
+    assert timed_out.success is False and "timeout" in timed_out.output.lower()
+    if pid_file.exists():
+        child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+        # Give the OS a brief moment to reap the killed child process.
+        deadline = time.monotonic() + 2.0
+        alive = True
+        while time.monotonic() < deadline:
+            try:
+                os.kill(child_pid, 0)
+                await asyncio.sleep(0.05)
+            except ProcessLookupError:
+                alive = False
+                break
+        if alive:
+            # Clean up if something unexpectedly survived before failing assertion.
+            os.kill(child_pid, signal.SIGKILL)
+        assert alive is False
+
+    # Output truncation respects shell_max_output_bytes.
+    noisy = await reg.execute("run_shell", {"command": "python3 -c 'print(\"A\" * 1000)'"})
+    assert noisy.success is True
+    assert len(noisy.output.encode("utf-8")) <= 200
+    assert "truncated" in noisy.output
+
+    # Minimal environment does not leak API keys.
+    env_check = await reg.execute("run_shell", {"command": "python3 -c 'import os; print(os.environ.get(\"GWA_API_KEY\", \"MISSING\"))'"})
+    assert env_check.success is True and "MISSING" in env_check.output
+
+    ok = await reg.execute("run_shell", {"command": "python3 -c 'print(2+2)'"})
+    assert ok.success is True and "4" in ok.output
+
+
+@pytest.mark.asyncio
+async def test_run_shell_allow_unsafe_bypasses_denylist(tmp_path):
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    cfg = GWAConfig(agent_home=tmp_path, shell_allow_unsafe=True)
+    reg = ToolRegistry()
+    for t in build_sandbox_tools(ws, cfg):
+        reg.register(t)
+    # Safe echo containing a denylisted pattern runs when shell_allow_unsafe=True.
+    res = await reg.execute("run_shell", {"command": "echo 'sudo test'"})
+    assert res.success is True and "sudo test" in res.output
+
+
+def test_web_fetch_extract_readable_text_strips_scripts_and_truncates():
+    html = (
+        "<html><head><style>body{}</style><script>alert(1)</script></head>"
+        "<body><nav>Menu</nav><main><h1>Title</h1><p>Real article text.</p></main>"
+        "<footer>Copyright</footer></body></html>"
+    )
+    text = extract_readable_text(html, max_chars=100)
+    assert "Real article text." in text
+    assert "alert(1)" not in text
+    assert "Menu" not in text
+    assert "Copyright" not in text
+
+    long_html = "<main><p>" + ("word " * 200) + "</p></main>"
+    truncated = extract_readable_text(long_html, max_chars=80)
+    assert len(truncated) <= 80
+    assert "truncated" in truncated
+
+
+@pytest.mark.asyncio
+async def test_web_search_tavily_and_ddgs_fallback(tmp_path, monkeypatch):
+    tavily_calls = []
+    ddgs_calls = []
+
+    def fake_tavily(api_key, query, max_results):
+        tavily_calls.append((api_key, query, max_results))
+        return [{"title": "T1", "url": "https://example.com/t1", "snippet": "from tavily"}]
+
+    def fake_ddgs(query, max_results):
+        ddgs_calls.append((query, max_results))
+        return [{"title": "D1", "url": "https://example.com/d1", "snippet": "from ddgs"}]
+
+    monkeypatch.setattr(web_module, "_search_tavily_sync", fake_tavily)
+    monkeypatch.setattr(web_module, "_search_ddgs_sync", fake_ddgs)
+
+    # 1. With Tavily key -> prefers Tavily
+    reg_tavily = ToolRegistry()
+    for t in build_web_tools(GWAConfig(agent_home=tmp_path, tavily_api_key="tvly-test")):
+        reg_tavily.register(t)
+    r1 = await reg_tavily.execute("web_search", {"query": "gwt", "max_results": 3})
+    assert r1.success is True
+    assert r1.data["provider"] == "tavily"
+    assert "from tavily" in r1.output
+    assert len(tavily_calls) == 1 and len(ddgs_calls) == 0
+
+    # 2. Without Tavily key -> uses ddgs
+    reg_ddgs = ToolRegistry()
+    for t in build_web_tools(GWAConfig(agent_home=tmp_path, tavily_api_key="")):
+        reg_ddgs.register(t)
+    r2 = await reg_ddgs.execute("web_search", {"query": "rust", "max_results": 2})
+    assert r2.success is True
+    assert r2.data["provider"] == "ddgs"
+    assert "from ddgs" in r2.output
+    assert len(ddgs_calls) == 1
+
+    # 3. Tavily raises -> falls back cleanly to ddgs
+    def broken_tavily(api_key, query, max_results):
+        raise RuntimeError("quota exceeded")
+
+    monkeypatch.setattr(web_module, "_search_tavily_sync", broken_tavily)
+    r3 = await reg_tavily.execute("web_search", {"query": "python"})
+    assert r3.success is True
+    assert r3.data["provider"] == "ddgs"
+
+    # 4. Both fail -> graceful error ToolResult
+    def broken_ddgs(query, max_results):
+        raise RuntimeError("network offline")
+
+    monkeypatch.setattr(web_module, "_search_ddgs_sync", broken_ddgs)
+    r4 = await reg_tavily.execute("web_search", {"query": "offline"})
+    assert r4.success is False
+    assert "tavily" in r4.output and "ddgs" in r4.output
+
+
+@pytest.mark.asyncio
+async def test_web_fetch_async_client_and_scheme_validation(tmp_path, monkeypatch):
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url):
+            req = httpx.Request("GET", url)
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html; charset=utf-8"},
+                text="<html><script>bad()</script><article><p>Fetched body.</p></article></html>",
+                request=req,
+            )
+
+    monkeypatch.setattr(web_module.httpx, "AsyncClient", FakeAsyncClient)
+    reg = ToolRegistry()
+    for t in build_web_tools(GWAConfig(agent_home=tmp_path)):
+        reg.register(t)
+
+    bad = await reg.execute("web_fetch", {"url": "file:///etc/passwd"})
+    assert bad.success is False
+
+    ok = await reg.execute("web_fetch", {"url": "https://example.com/article", "max_chars": 500})
+    assert ok.success is True
+    assert "Fetched body." in ok.output
+    assert "bad()" not in ok.output
+
+
+@pytest.mark.asyncio
+async def test_cognitive_tools_manage_threads_and_proactive_message(tmp_path):
+    store = StateStore(tmp_path / "state.db")
+    store.initialize()
+    delivered = []
+
+    async def on_msg(entry):
+        delivered.append(entry)
+
+    reg = ToolRegistry()
+    for t in build_cognitive_tools(store, on_proactive_message=on_msg):
+        reg.register(t)
+
+    res = await reg.execute("manage_thread", {"action": "create", "title": "Rust", "question": "Why borrow checker?"})
+    assert res.success is True and len(store.list_threads("active")) == 1
+    tid = res.data["thread_id"]
+
+    step_res = await reg.execute("manage_thread", {"action": "step", "thread_id": tid})
+    assert step_res.success is True and step_res.data["steps_taken"] == 1
+
+    upd_res = await reg.execute("manage_thread", {"action": "update", "thread_id": tid, "salience": 0.9})
+    assert upd_res.success is True and store.list_threads("active")[0].salience == pytest.approx(0.9)
+
+    park_res = await reg.execute("manage_thread", {"action": "park", "thread_id": tid})
+    assert park_res.success is True and len(store.list_threads("active")) == 0
+
+    resolve_res = await reg.execute("manage_thread", {"action": "resolve", "thread_id": tid})
+    assert resolve_res.success is True and store.list_threads("resolved")[0].id == tid
+
+    b1 = await reg.execute(
+        "update_belief",
+        {"topic": "rust", "statement": "User likes Rust", "provenance": "user_stated", "confidence": 0.95},
+    )
+    assert b1.success is True
+    b2 = await reg.execute(
+        "update_belief",
+        {"topic": "rust", "statement": "Maybe user hates Rust", "provenance": "self_inferred", "confidence": 0.9},
+    )
+    assert b2.success is False and "provenance guard" in b2.output.lower()
+    assert store.list_beliefs()[0].statement == "User likes Rust"
+
+    u1 = await reg.execute(
+        "update_user_model",
+        {"key": "city", "value": "Tokyo", "provenance": "user_stated", "confidence": 1.0},
+    )
+    assert u1.success is True
+    u2 = await reg.execute(
+        "update_user_model",
+        {"key": "city", "value": "Osaka", "provenance": "self_inferred", "confidence": 0.8},
+    )
+    assert u2.success is False and "provenance guard" in u2.output.lower()
+    assert store.list_user_facts()[0].value == "Tokyo"
+
+    msg_res = await reg.execute("message_user", {"content": "刚看到个有意思的对比，想听听你怎么看", "thread_id": tid})
+    assert msg_res.success is True and len(delivered) == 1
+    assert store.get_undelivered_proactive()[0].origin == "proactive_outreach"
