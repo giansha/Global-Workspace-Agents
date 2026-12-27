@@ -128,27 +128,45 @@ def _build_executive_system_prompt(
     else:
         impulse_lines = ["(none)"]
 
+    social_imp = next((imp for imp in impulses if imp.module == "social"), None)
+    strong_social = bool(gate.allowed and social_imp and social_imp.urge_score >= 0.70 and social_imp.proposal)
+
     if is_zh:
-        gate_note = (
-            "主动搭话门控已开放：若确实有具体发现或值得交流的问题，可调用 message_user；否则不要打扰。"
-            if gate.allowed
-            else f"主动搭话门控已关闭（{gate.reason}）：本轮无法向用户发送消息。"
-        )
+        if strong_social:
+            gate_note = (
+                "主动搭话门控已开放，且 Social 冲动较强：如果你手里已经有具体的外部发现、实验结果或真心想聊的切入点，"
+                "请优先在本轮调用一次 message_user，用自然、简短、像真人随口搭话的语气主动开口"
+                "（不要写成正式工作汇报，也不要堆砌要点）；可以在发完消息前后顺手更新笔记或线索。"
+            )
+        elif gate.allowed:
+            gate_note = (
+                "主动搭话门控已开放：若确实有具体发现或值得交流的问题，可调用 message_user；否则不要打扰。"
+            )
+        else:
+            gate_note = f"主动搭话门控已关闭（{gate.reason}）：本轮无法向用户发送消息。"
         header = (
             "你是后台自主循环的 Executive 模块。下面提供的是结构化内部状态快照，"
             "不是用户发来的新聊天消息。你的普通文本输出只会写入私有 inner_stream（决策记录），"
             "用户完全看不到；只有显式调用 message_user 才会发给用户。\n"
             f"{gate_note}\n"
             "请选择最值得推进的一个具体方向，调用真实工具（检索、读网页、运行脚本、读写笔记、"
-            "更新线索或观点），或若当前无需行动则直接简短说明休眠原因。"
+            "更新线索、记录观点或主动搭话），或若当前无需行动则直接简短说明休眠原因。"
         )
     else:
-        gate_note = (
-            "Proactive gate is OPEN: call message_user only if you have a concrete discovery or "
-            "meaningful question worth sharing; otherwise stay silent."
-            if gate.allowed
-            else f"Proactive gate is CLOSED ({gate.reason}): you cannot message the user this cycle."
-        )
+        if strong_social:
+            gate_note = (
+                "Proactive gate is OPEN with a strong Social impulse: since you already have a concrete "
+                "external discovery, experiment result, or genuine question worth sharing, prioritize calling "
+                "message_user once this cycle with a brief, natural, human opener (casual and specific—not a "
+                "formal status report or bullet list). You may also update notes/threads alongside it."
+            )
+        elif gate.allowed:
+            gate_note = (
+                "Proactive gate is OPEN: call message_user only if you have a concrete discovery or "
+                "meaningful question worth sharing; otherwise stay silent."
+            )
+        else:
+            gate_note = f"Proactive gate is CLOSED ({gate.reason}): you cannot message the user this cycle."
         header = (
             "You are the Executive module of the background autonomous cycle. The content below is "
             "a structured internal workspace snapshot, NOT a new user chat message. Ordinary text "
@@ -156,8 +174,8 @@ def _build_executive_system_prompt(
             "only an explicit message_user tool call reaches the user.\n"
             f"{gate_note}\n"
             "Pick the single most worthwhile concrete direction and execute real tool calls "
-            "(web search/fetch, shell, notes, thread/belief updates), or briefly explain resting "
-            "if no action is warranted."
+            "(web search/fetch, shell, notes, thread/belief updates, or message_user), or briefly explain "
+            "resting if no action is warranted."
         )
 
     return "\n\n".join(
