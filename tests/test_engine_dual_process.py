@@ -447,3 +447,132 @@ async def test_subscribe_unsubscribe_broadcast_and_state_snapshot(tmp_path):
     assert "notes/memo.md" in snap["workspace_files"]
     assert "escape.txt" not in snap["workspace_files"]
     assert len(snap["active_threads"]) == 3
+
+
+@pytest.mark.asyncio
+async def test_system1_forces_no_tool_wrapup_when_tool_loop_ends_empty(tmp_path):
+    """Regression: exhausting 5 tool steps with empty content must still reply via wrap-up."""
+    cfg = GWAConfig(agent_home=tmp_path / "home")
+    calls = []
+
+    async def handler(messages, kwargs):
+        calls.append((kwargs.get("trace_tag"), kwargs.get("tools")))
+        if kwargs.get("tools") is not None:
+            return LLMResponse(
+                content="",
+                reasoning="",
+                tool_calls=[
+                    ToolCallRequest(
+                        id=f"tc-{len(calls)}",
+                        name="list_files",
+                        arguments={},
+                        raw_arguments="{}",
+                    )
+                ],
+                prompt_tokens=5,
+                completion_tokens=5,
+                model="main",
+            )
+        return LLMResponse(
+            content="我刚整理好沙箱，现在回复你！",
+            reasoning="",
+            tool_calls=[],
+            prompt_tokens=5,
+            completion_tokens=5,
+            model="main",
+        )
+
+    engine = CognitiveEngine(cfg, llm=ScriptedLLM(handler))
+    reply = await engine.handle_user_message("你在干嘛？")
+    assert len(calls) == 6
+    assert calls[-1] == ("system1_chat_wrapup", None)
+    assert reply.content == "我刚整理好沙箱，现在回复你！"
+
+
+@pytest.mark.asyncio
+async def test_system2_populates_inner_stream_on_tool_only_cycle_and_defers_consolidation_for_open_gate(tmp_path):
+    """Regression: tool-only Executive still writes inner_stream, open Proactive Gate takes priority over consolidation, and dotdirs are hidden."""
+    cfg = GWAConfig(
+        agent_home=tmp_path / "home",
+        consolidation_event_threshold=2,
+        social_cooldown_sec=0,
+        proactive_threshold=0.5,
+    )
+    (tmp_path / "home" / "workspace" / ".cache" / "pip").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "home" / "workspace" / ".cache" / "pip" / "junk.bin").write_text("x", encoding="utf-8")
+
+    exec_calls = 0
+
+    async def handler(messages, kwargs):
+        nonlocal exec_calls
+        tag = kwargs.get("trace_tag", "")
+        if tag.startswith("impulse_"):
+            return LLMResponse(
+                content='{"urge_score": 0.9, "proposal": "Share discovery", "target_thread_id": "seed-world", "grounding_ref": "obs"}',
+                reasoning="",
+                tool_calls=[],
+                prompt_tokens=5,
+                completion_tokens=5,
+                model="fast",
+            )
+        exec_calls += 1
+        if exec_calls == 1:
+            return LLMResponse(
+                content="",
+                reasoning="private scratchpad",
+                tool_calls=[
+                    ToolCallRequest(
+                        id="p1",
+                        name="message_user",
+                        arguments={"content": "刚看到个超有意思的新研究"},
+                        raw_arguments='{"content":"刚看到个超有意思的新研究"}',
+                    ),
+                    ToolCallRequest(
+                        id="p2",
+                        name="message_user",
+                        arguments={"content": "重复的第二条不该发出"},
+                        raw_arguments='{"content":"重复的第二条不该发出"}',
+                    ),
+                ],
+                prompt_tokens=10,
+                completion_tokens=10,
+                model="main",
+            )
+        return LLMResponse(
+            content="",
+            reasoning="",
+            tool_calls=[],
+            prompt_tokens=5,
+            completion_tokens=5,
+            model="main",
+        )
+
+    engine = CognitiveEngine(cfg, llm=ScriptedLLM(handler))
+    sub = engine.subscribe()
+    # Trigger BOTH consolidation_pressure=1.0 AND open Proactive Gate
+    engine.store.append_action("autonomous", "web_search", "{}", "Finding 1", "raw", True, 0.9, 20)
+    engine.store.append_action("autonomous", "web_fetch", "{}", "Finding 2", "raw", True, 0.85, 20)
+    d = engine.store.get_drives()
+    d.social_urge = 0.8
+    engine.store.save_drives(d)
+
+    res = await engine.run_autonomous_cycle(force=True)
+    assert res["status"] == "completed"
+    assert res["spoke_to_user"] is True
+    # Only ONE proactive message may be sent per cycle
+    assert len(engine.store.get_undelivered_proactive()) == 1
+    # inner_stream must NOT be empty even though Executive returned content=""
+    inner = engine.store.get_recent_inner(limit=5)
+    assert len(inner) == 1
+    assert "Share discovery" in inner[0].content
+    # Dotfiles in .cache/ must be hidden from workspace_files
+    snap = engine.get_state_snapshot()
+    assert not any(".cache" in f for f in snap["workspace_files"])
+    # Aggregated thinking event must include trace_tag
+    events = []
+    while not sub.empty():
+        events.append(sub.get_nowait())
+    thinking = [e for e in events if e.type == "thinking"]
+    assert len(thinking) == 1
+    assert thinking[0].payload["trace_tag"] == "system2_executive"
+

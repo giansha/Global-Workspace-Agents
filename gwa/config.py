@@ -52,7 +52,7 @@ class GWAConfig(BaseModel):
 
     # Memory & open-thread limits
     dialogue_window_messages: int = Field(default=20, ge=1)
-    consolidation_event_threshold: int = Field(default=15, ge=1)
+    consolidation_event_threshold: int = Field(default=25, ge=1)
     max_active_threads: int = Field(default=7, ge=1)
     default_thread_max_steps: int = Field(default=6, ge=1)
 

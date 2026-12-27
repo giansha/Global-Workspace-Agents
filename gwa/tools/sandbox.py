@@ -68,10 +68,21 @@ def _check_shell_denylist(command: str) -> str | None:
     return None
 
 
+_IGNORED_DIR_NAMES = frozenset({"__pycache__", "node_modules"})
+
+
 def _build_minimal_env(workspace_dir: Path) -> dict[str, str]:
-    """Construct a minimal subprocess environment that avoids leaking API secrets."""
+    """Construct a minimal subprocess environment that avoids leaking API secrets
+    and keeps package-manager caches out of workspace/."""
+    ws = workspace_dir.resolve()
+    cache_root = (ws.parent / ".cache").resolve()
     env: dict[str, str] = {
-        "HOME": str(workspace_dir.resolve()),
+        "HOME": str(ws),
+        "XDG_CACHE_HOME": str(cache_root),
+        "PIP_CACHE_DIR": str(cache_root / "pip"),
+        "RUSTUP_HOME": str(cache_root / "rustup"),
+        "CARGO_HOME": str(cache_root / "cargo"),
+        "NPM_CONFIG_CACHE": str(cache_root / "npm"),
         "TERM": "dumb",
         "PYTHONUNBUFFERED": "1",
     }
@@ -276,9 +287,11 @@ def build_sandbox_tools(workspace_dir: Path, config: GWAConfig) -> list[ToolSpec
                 dirnames.sort()
                 filenames.sort()
                 cur_dir = Path(root_str)
-                # Filter out symlinked directories that point outside the workspace.
+                # Filter out hidden/cache directories and symlinks pointing outside workspace.
                 safe_dirs: list[str] = []
                 for d in dirnames:
+                    if d.startswith(".") or d in _IGNORED_DIR_NAMES:
+                        continue
                     dp = cur_dir / d
                     if dp.is_symlink() and not dp.resolve().is_relative_to(ws_root):
                         continue

@@ -280,6 +280,7 @@ class CognitiveEngine:
         if not self.workspace_dir.exists():
             return []
         ws_root = self.workspace_dir.resolve()
+        ignored_dirs = {"__pycache__", "node_modules"}
         files: list[str] = []
         for root_str, dirnames, filenames in os.walk(ws_root, followlinks=False):
             dirnames.sort()
@@ -287,6 +288,8 @@ class CognitiveEngine:
             cur_dir = Path(root_str)
             safe_dirs: list[str] = []
             for d in dirnames:
+                if d.startswith(".") or d in ignored_dirs:
+                    continue
                 dp = cur_dir / d
                 if dp.is_symlink() and not dp.resolve().is_relative_to(ws_root):
                     continue
@@ -384,13 +387,13 @@ class CognitiveEngine:
         )
         return result
 
-    def _record_reasoning(self, *, channel: str, reasoning: str, streamed: bool) -> None:
+    def _record_reasoning(self, *, channel: str, trace_tag: str, reasoning: str) -> None:
         cleaned = reasoning.strip()
         if not cleaned:
             return
-        self.trace_logger.write("thinking", {"channel": channel, "reasoning": cleaned})
-        if not streamed:
-            self._emit("thinking", {"channel": channel, "reasoning": cleaned})
+        payload = {"channel": channel, "trace_tag": trace_tag, "reasoning": cleaned}
+        self.trace_logger.write("thinking", payload)
+        self._emit("thinking", payload)
 
     # ------------------------------------------------------------------
     # System 1: Non-blocking streaming chat path
@@ -422,33 +425,24 @@ class CognitiveEngine:
         s1_tools = self.registry.openai_schemas(self._allowed_tool_names(include_proactive=False))
         final_content = ""
 
+        async def _on_content(tok: str) -> None:
+            await _invoke_token_callback(on_token, tok)
+
         for _step in range(_MAX_SYSTEM1_STEPS):
-            streamed_reasoning = False
-
-            async def _on_content(tok: str) -> None:
-                await _invoke_token_callback(on_token, tok)
-
-            async def _on_reasoning(chunk: str) -> None:
-                nonlocal streamed_reasoning
-                if chunk:
-                    streamed_reasoning = True
-                    self._emit("thinking", {"channel": "chat", "reasoning": chunk})
-
             resp: LLMResponse = await self.llm.chat(
                 messages,
                 tier="main",
                 thinking_mode=self.config.chat_thinking_mode,
                 tools=s1_tools,
                 on_content=_on_content if on_token is not None else None,
-                on_reasoning=_on_reasoning,
                 trace_tag="system1_chat",
             )
             if resp.prompt_tokens or resp.completion_tokens:
                 self.store.record_token_usage(resp.prompt_tokens, resp.completion_tokens, now=now)
             self._record_reasoning(
                 channel="chat",
+                trace_tag="system1_chat",
                 reasoning=resp.reasoning,
-                streamed=streamed_reasoning,
             )
 
             if resp.content:
@@ -474,6 +468,28 @@ class CognitiveEngine:
                         "content": result.output,
                     }
                 )
+
+        # If the bounded tool loop finished with tool calls and produced no visible reply,
+        # force one final no-tool synthesis call so the user never receives an empty message.
+        if not final_content.strip():
+            wrap_resp: LLMResponse = await self.llm.chat(
+                messages,
+                tier="main",
+                thinking_mode=self.config.chat_thinking_mode,
+                tools=None,
+                on_content=_on_content if on_token is not None else None,
+                trace_tag="system1_chat_wrapup",
+            )
+            if wrap_resp.prompt_tokens or wrap_resp.completion_tokens:
+                self.store.record_token_usage(
+                    wrap_resp.prompt_tokens, wrap_resp.completion_tokens, now=now
+                )
+            self._record_reasoning(
+                channel="chat",
+                trace_tag="system1_chat_wrapup",
+                reasoning=wrap_resp.reasoning,
+            )
+            final_content = wrap_resp.content
 
         reply = self.store.append_dialogue(
             "assistant",
@@ -522,13 +538,25 @@ class CognitiveEngine:
             self.store.record_autonomous_cycle(now=now)
 
             language = self._active_language()
+            has_grounded = self._has_grounded_discovery()
+            gate = self.drives.check_proactive_gate(
+                drives,
+                has_grounded_discovery=has_grounded,
+                now=now,
+            )
 
-            if drives.consolidation_pressure >= 1.0:
+            # Run Sleep consolidation when pressure is full, unless an urgent proactive
+            # sharing window is currently open (let the agent act on it first).
+            if drives.consolidation_pressure >= 1.0 and not gate.allowed:
                 cons_res = await self._consolidator.run(language)
                 drives = self.store.get_drives()
                 cons_payload = asdict(cons_res)
                 self._emit("consolidation", cons_payload)
                 self._emit("drive_update", asdict(drives))
+                keep_active = (
+                    drives.curiosity >= 0.6
+                    or drives.social_urge >= self.config.proactive_threshold
+                )
                 return {
                     "status": "consolidated",
                     "consolidation": cons_payload,
@@ -538,7 +566,7 @@ class CognitiveEngine:
                     "took_action": False,
                     "max_novelty": 0.0,
                     "next_interval_sec": self.drives.compute_next_interval_sec(
-                        drives, took_action=False
+                        drives, took_action=keep_active
                     ),
                 }
 
@@ -552,12 +580,6 @@ class CognitiveEngine:
                 recalled=recalled,
                 drives=drives,
                 language=language,
-                now=now,
-            )
-            has_grounded = self._has_grounded_discovery()
-            gate = self.drives.check_proactive_gate(
-                drives,
-                has_grounded_discovery=has_grounded,
                 now=now,
             )
 
@@ -586,40 +608,36 @@ class CognitiveEngine:
             spoke_to_user = False
             took_action = False
             max_novelty = 0.0
+            wrote_inner = False
+            executed_summaries: list[str] = []
 
             for step in range(_MAX_SYSTEM2_STEPS):
                 if self.interaction_epoch != start_epoch:
                     interrupted = True
                     break
 
-                streamed_reasoning = False
-
-                async def _on_reasoning(chunk: str) -> None:
-                    nonlocal streamed_reasoning
-                    if chunk:
-                        streamed_reasoning = True
-                        self._emit("thinking", {"channel": "autonomous", "reasoning": chunk})
-
                 resp: LLMResponse = await self.llm.chat(
                     exec_messages,
                     tier="main",
                     thinking_mode=self.config.executive_thinking_mode,
                     tools=s2_tools,
-                    on_reasoning=_on_reasoning,
                     trace_tag="system2_executive",
                 )
                 if resp.prompt_tokens or resp.completion_tokens:
                     self.store.record_token_usage(resp.prompt_tokens, resp.completion_tokens)
                 self._record_reasoning(
                     channel="autonomous",
+                    trace_tag="system2_executive",
                     reasoning=resp.reasoning,
-                    streamed=streamed_reasoning,
                 )
 
-                if step == 0:
-                    decision_text = resp.content.strip()
-                    if decision_text:
-                        self.store.append_inner("decision", decision_text)
+                decision_text = resp.content.strip()
+                if decision_text:
+                    kind = "decision" if step == 0 else "reflection"
+                    self.store.append_inner(kind, decision_text)
+                    wrote_inner = True
+
+                if step == 0 and decision_text:
                     self._emit(
                         "ignition",
                         {
@@ -659,11 +677,18 @@ class CognitiveEngine:
                                 output="Suppressed: user intervened (interaction_epoch changed).",
                                 summary="message_user suppressed (epoch changed)",
                             )
+                        elif spoke_to_user:
+                            result = ToolResult(
+                                success=False,
+                                output="Blocked: already sent a proactive message in this cycle.",
+                                summary="message_user blocked (already spoke)",
+                            )
                         else:
                             result = await self._execute_and_log_tool(channel="autonomous", tc=tc)
                             if result.success:
                                 spoke_to_user = True
                                 took_action = True
+                                executed_summaries.append(result.summary)
                     elif epoch_changed:
                         # Yield immediately without launching new side effects; earlier
                         # completed action_log entries remain safely persisted.
@@ -672,6 +697,7 @@ class CognitiveEngine:
                     else:
                         result = await self._execute_and_log_tool(channel="autonomous", tc=tc)
                         took_action = True
+                        executed_summaries.append(result.summary)
                         if result.success:
                             max_novelty = max(max_novelty, result.novelty_score)
                         if self.interaction_epoch != start_epoch:
@@ -688,6 +714,31 @@ class CognitiveEngine:
                 if interrupted or self.interaction_epoch != start_epoch:
                     interrupted = True
                     break
+
+            # Ensure inner_stream & ignition always record a grounded trace when
+            # Executive acted purely via tool_calls with empty visible content.
+            if not wrote_inner:
+                top_imp = max(impulses, key=lambda i: i.urge_score, default=None)
+                parts: list[str] = []
+                if top_imp and top_imp.proposal:
+                    parts.append(f"[{top_imp.module}] {top_imp.proposal}")
+                if executed_summaries:
+                    parts.append("executed: " + "; ".join(executed_summaries[:4]))
+                fallback_decision = " | ".join(parts) or "quiet cycle (no action)"
+                self.store.append_inner(
+                    "decision",
+                    fallback_decision,
+                    thread_id=top_imp.target_thread_id if top_imp else None,
+                )
+                self._emit(
+                    "ignition",
+                    {
+                        "decision": fallback_decision,
+                        "impulses": [asdict(i) for i in impulses],
+                        "gate_allowed": gate.allowed,
+                        "gate_reason": gate.reason,
+                    },
+                )
 
             if not interrupted or took_action:
                 drives = self.drives.recalibrate_after_cycle(

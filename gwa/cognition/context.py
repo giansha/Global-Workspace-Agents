@@ -190,7 +190,10 @@ def build_system1_messages(
     if is_zh:
         notice = (
             "注意：<private_mind_snapshot> 仅存在于你的脑海中，用户完全看不到，也从未读过；"
-            "只有下方对话历史中的内容才是你们真正交流过的。"
+            "只有下方对话历史中的内容才是你们真正交流过的。\n"
+            "对话原则：优先基于已知信息自然、快速地直接回话；不要在用户等待回复时运行耗时安装或重型命令"
+            "（如 pip/rustup/nohup）。若聊到值得后续深入查证或实验的方向，可用 manage_thread 记为线索，"
+            "留给后台自主时间去探索。"
         )
         time_label = "当前时间 (UTC)"
         threads_hdr = "近期关注线索："
@@ -202,7 +205,10 @@ def build_system1_messages(
         notice = (
             "IMPORTANT: <private_mind_snapshot> exists ONLY in your private mind. "
             "The user cannot see it and has never read it; ONLY the conversation turns "
-            "below have actually been exchanged with the user."
+            "below have actually been exchanged with the user.\n"
+            "Conversation pacing: reply naturally and promptly from what you already know; "
+            "avoid slow installs or heavy shell commands (pip/rustup/nohup) while the user is waiting. "
+            "Use manage_thread to queue deeper experiments for background exploration."
         )
         time_label = "Current Time (UTC)"
         threads_hdr = "Active Threads:"

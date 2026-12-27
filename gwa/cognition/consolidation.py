@@ -110,8 +110,12 @@ def _build_consolidation_messages(
     action_events: list[ActionEntry],
     dialogue_context: list[DialogueEntry],
     language: str,
+    existing_user_keys: list[str] | None = None,
+    existing_belief_topics: list[str] | None = None,
 ) -> list[dict[str, str]]:
     is_zh = language.lower().startswith("zh")
+    user_keys_str = ", ".join(existing_user_keys or []) or "(none)"
+    belief_topics_str = ", ".join(existing_belief_topics or []) or "(none)"
     if is_zh:
         system_prompt = (
             "你是记忆巩固模块。请从尚未整理的私有思考、客观工具观测以及近期只读对话上下文中，"
@@ -120,6 +124,8 @@ def _build_consolidation_messages(
             "- user_stated：仅限用户明确亲口表达的事实\n"
             "- external_observed：工具/网页/沙箱实际返回的客观结果\n"
             "- self_inferred：模型自身的综合、猜测或判断（严禁覆盖 user_stated 事实）\n"
+            "键名复用规则：如果某条用户事实或观点已存在对应键名，请严格复用已有键名更新，"
+            "不要创建不同语言的重复键（例如已有“姓名”就不要再建“name”）；若信息已完整记录且无变化则省略。\n"
             "仅输出一个 JSON 对象，不要包含额外说明：\n"
             '{"episodes": [{"summary": "1-3条简洁经历摘要", "provenance": "external_observed", "confidence": 0.8, "source_seq_ids": [1]}], '
             '"beliefs": [{"topic": "短标识", "statement": "观点陈述", "provenance": "external_observed", "confidence": 0.8, "source_seq_ids": [1]}], '
@@ -134,6 +140,8 @@ def _build_consolidation_messages(
             "- user_stated: ONLY facts explicitly stated by the user\n"
             "- external_observed: objective results returned by sandbox/web tools\n"
             "- self_inferred: your own synthesis, inference, or hypothesis (never overwrites user_stated facts)\n"
+            "Key reuse rule: reuse existing user_facts keys and belief topics when updating the same attribute; "
+            "NEVER create translated duplicates (e.g. do not add 'name' if '姓名' already exists). Omit unchanged facts.\n"
             "Return ONLY a single JSON object with no extra prose:\n"
             '{"episodes": [{"summary": "1-3 concise summaries", "provenance": "external_observed", "confidence": 0.8, "source_seq_ids": [1]}], '
             '"beliefs": [{"topic": "short_key", "statement": "belief statement", "provenance": "external_observed", "confidence": 0.8, "source_seq_ids": [1]}], '
@@ -142,6 +150,8 @@ def _build_consolidation_messages(
         )
 
     user_prompt = (
+        f"<existing_user_model_keys>{user_keys_str}</existing_user_model_keys>\n"
+        f"<existing_belief_topics>{belief_topics_str}</existing_belief_topics>\n\n"
         "<dialogue_context>\n"
         f"{_format_dialogue_context(dialogue_context)}\n"
         "</dialogue_context>\n\n"
@@ -190,11 +200,15 @@ class MemoryConsolidator:
             )
 
         dialogue_context = self.store.get_recent_dialogue(limit=12)
+        existing_user_keys = [f.key for f in self.store.list_user_facts(limit=50)]
+        existing_belief_topics = [b.topic for b in self.store.list_beliefs(limit=50)]
         messages = _build_consolidation_messages(
             inner_events=inner_events,
             action_events=action_events,
             dialogue_context=dialogue_context,
             language=language,
+            existing_user_keys=existing_user_keys,
+            existing_belief_topics=existing_belief_topics,
         )
 
         resp = await self.llm.chat(
