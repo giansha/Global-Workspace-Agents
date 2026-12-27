@@ -1,0 +1,16 @@
+services:
+  gwa:
+    build: .
+    container_name: gwa-daemon
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      GWA_AGENT_HOME: /data/agent
+      GWA_DAEMON_HOST: 0.0.0.0
+      GWA_DAEMON_PORT: "8765"
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ./agent_home:/data/agent
+    restart: unless-stopped

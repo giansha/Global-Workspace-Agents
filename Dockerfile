@@ -1,26 +1,27 @@
-FROM python:3.11-slim
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    GWA_AGENT_HOME=/data/agent \
+    GWA_DAEMON_HOST=0.0.0.0 \
+    GWA_DAEMON_PORT=8765
 
 WORKDIR /app
 
-# Install system dependencies required by chromadb / hnswlib
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    gcc \
-    g++ \
-    && rm -rf /var/lib/apt/lists/*
+# Create non-root runtime user (UID 1000) and persistent agent data directory
+RUN groupadd -g 1000 agent \
+    && useradd -m -u 1000 -g 1000 -s /bin/bash agent \
+    && mkdir -p /data/agent \
+    && chown -R agent:agent /data/agent /app
 
-# Install Python dependencies
-COPY requirements.txt requirements_server.txt ./
-RUN pip install --no-cache-dir -r requirements.txt -r requirements_server.txt
+# Copy package metadata and source, then install gwa
+COPY pyproject.toml README.md LICENSE ./
+COPY gwa ./gwa
+RUN pip install --no-cache-dir . \
+    && chown -R agent:agent /app
 
-# Copy application code
-COPY . .
+USER agent
 
-# HF Spaces runs as a non-root user (UID 1000)
-RUN useradd -m -u 1000 user
-RUN chown -R user:user /app
-USER user
+EXPOSE 8765
 
-EXPOSE 7860
-
-CMD ["python", "-m", "uvicorn", "server:app", "--host", "0.0.0.0", "--port", "7860"]
+CMD ["gwa", "daemon"]
