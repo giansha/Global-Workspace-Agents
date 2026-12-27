@@ -428,12 +428,15 @@ class CognitiveEngine:
         async def _on_content(tok: str) -> None:
             await _invoke_token_callback(on_token, tok)
 
+        s1_tool_summaries: list[str] = []
+
         for _step in range(_MAX_SYSTEM1_STEPS):
             resp: LLMResponse = await self.llm.chat(
                 messages,
                 tier="main",
                 thinking_mode=self.config.chat_thinking_mode,
                 tools=s1_tools,
+                max_tokens=2048,
                 on_content=_on_content if on_token is not None else None,
                 trace_tag="system1_chat",
             )
@@ -461,6 +464,7 @@ class CognitiveEngine:
                     )
                 else:
                     result = await self._execute_and_log_tool(channel="chat", tc=tc)
+                    s1_tool_summaries.append(f"{tc.name}: {result.summary}\n{result.output[:400]}")
                 messages.append(
                     {
                         "role": "tool",
@@ -470,13 +474,20 @@ class CognitiveEngine:
                 )
 
         # If the bounded tool loop finished with tool calls and produced no visible reply,
-        # force one final no-tool synthesis call so the user never receives an empty message.
+        # force a no-tool synthesis call so the user never receives an empty message.
         if not final_content.strip():
+            wrap_notice = (
+                "本轮工具调用已结束。请不要再调用任何工具，直接用自然、简洁的口语回答用户刚才的话。"
+                if language.lower().startswith("zh")
+                else "Tool execution for this turn is finished. Do NOT call any more tools; reply directly to the user in plain, natural language."
+            )
+            wrap_messages = list(messages) + [{"role": "system", "content": wrap_notice}]
             wrap_resp: LLMResponse = await self.llm.chat(
-                messages,
+                wrap_messages,
                 tier="main",
                 thinking_mode=self.config.chat_thinking_mode,
                 tools=None,
+                max_tokens=2048,
                 on_content=_on_content if on_token is not None else None,
                 trace_tag="system1_chat_wrapup",
             )
@@ -490,6 +501,36 @@ class CognitiveEngine:
                 reasoning=wrap_resp.reasoning,
             )
             final_content = wrap_resp.content
+
+            # Some providers still hallucinate tool_calls with empty content when prior
+            # role="tool" messages are present; retry with a clean tool-free summary.
+            if not final_content.strip():
+                base_messages = build_system1_messages(
+                    self_md=self._read_self_md(),
+                    store=self.store,
+                    recalled=recalled,
+                    language=language,
+                    now=now,
+                    dialogue_limit=self.config.dialogue_window_messages,
+                )
+                tool_digest = "\n---\n".join(s1_tool_summaries[-5:]) or "(none)"
+                base_messages[0]["content"] += (
+                    f"\n\n<turn_tool_results>\n{tool_digest}\n</turn_tool_results>\n{wrap_notice}"
+                )
+                fallback_resp: LLMResponse = await self.llm.chat(
+                    base_messages,
+                    tier="main",
+                    thinking_mode="off",
+                    tools=None,
+                    max_tokens=2048,
+                    on_content=_on_content if on_token is not None else None,
+                    trace_tag="system1_chat_wrapup_clean",
+                )
+                if fallback_resp.prompt_tokens or fallback_resp.completion_tokens:
+                    self.store.record_token_usage(
+                        fallback_resp.prompt_tokens, fallback_resp.completion_tokens, now=now
+                    )
+                final_content = fallback_resp.content
 
         reply = self.store.append_dialogue(
             "assistant",
@@ -621,6 +662,7 @@ class CognitiveEngine:
                     tier="main",
                     thinking_mode=self.config.executive_thinking_mode,
                     tools=s2_tools,
+                    max_tokens=4096,
                     trace_tag="system2_executive",
                 )
                 if resp.prompt_tokens or resp.completion_tokens:

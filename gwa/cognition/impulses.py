@@ -62,10 +62,13 @@ def _build_module_prompt(
                 "若暂无新事实需要整理，请给出较低 urge_score（如 0.1~0.3）。"
             ),
             "social": (
-                "你是 Social 冲动模块。当前主动搭话门控已开放，但你依然应当克制。"
-                "仅关注近期真实外部发现、已验证结果与 user_model。"
-                "只有在确实有具体发现、未解疑问或与用户强相关联结时才建议主动开口；"
-                "若没有值得打扰的具体内容，请明确返回 urge_score: 0.0 和空 proposal。"
+                "你是 Social 冲动模块。当前主动搭话门控已开放，你负责判断此刻是否适合自然地向用户打开话匣子。"
+                "关注近期真实外部发现、刚完成的实验/笔记与 user_model。"
+                "以下两种情况都值得给出较高的 urge_score（0.70~0.95）并提议一句自然、具体的开场白："
+                "1) 发现或验证了与用户已有兴趣相关的新内容；"
+                "2) 尚未与用户聊过天（初次破冰），但刚才已经做出了有意思的具体发现或小实验，"
+                "且 social_urge 较高，适合像真人一样随口抛一个具体见闻或好奇的问题开启交流。"
+                "只有在完全没有具体发现、只是空泛寒暄时，才返回 urge_score: 0.0 和空 proposal。"
             ),
         }[module]
         output_spec = (
@@ -88,10 +91,12 @@ def _build_module_prompt(
                 "If nothing new warrants synthesis, return a low urge_score (e.g., 0.1-0.3)."
             ),
             "social": (
-                "You are the Social impulse module. The proactive gate is currently open, but stay restrained. "
-                "Focus strictly on recent concrete external discoveries and user_model. "
-                "Only propose opening a short natural conversation when grounded in a specific finding or "
-                "genuinely relevant question; otherwise explicitly return urge_score: 0.0 and empty proposal."
+                "You are the Social impulse module. The proactive gate is currently open; decide whether "
+                "now is a good moment to naturally open a conversation with the user. "
+                "Give a strong urge_score (0.70-0.95) with a concise, natural opener when either: "
+                "(1) a concrete finding connects to user_model, OR (2) there is no prior dialogue yet "
+                "(first contact) and social_urge is high with an intriguing concrete discovery or experiment "
+                "worth sharing casually. Return urge_score: 0.0 only when there is nothing concrete to share."
             ),
         }[module]
         output_spec = (
