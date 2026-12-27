@@ -185,8 +185,7 @@ cython_debug/
 neurips_2026.tex
 CLAUDE.md
 chroma_db/
-docs/
-tests/
+agent_home/
 hf_space/
 .gitnexus
 AGENTS.md

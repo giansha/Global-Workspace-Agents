@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gwa"
+version = "2.0.0"
+description = "Global Workspace Agents v2 — Persistent Autonomous Cognitive Engine"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7",
+    "openai>=1.50",
+    "httpx>=0.27",
+    "numpy>=1.26",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "sse-starlette>=2.1",
+    "click>=8.1",
+    "rich>=13.7",
+    "prompt_toolkit>=3.0",
+    "beautifulsoup4>=4.12",
+    "ddgs>=9.0",
+    "tavily-python>=0.5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+]
+
+[project.scripts]
+gwa = "gwa.cli.main:cli"
+
+[tool.setuptools.packages.find]
+include = ["gwa*"]

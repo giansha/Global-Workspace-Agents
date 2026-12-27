@@ -1,0 +1,181 @@
+"""Cold-start template packs and idempotent AGENT_HOME bootstrap."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from gwa.config import GWAConfig
+
+
+@dataclass(frozen=True)
+class ColdStartPack:
+    """Locale-specific initial identity, workspace guide, seed threads, and labels."""
+
+    language: str
+    self_md: str
+    workspace_readme: str
+    seed_threads: list[dict[str, Any]]
+    provenance_labels: dict[str, str]
+
+
+_ZH_CN_PACK = ColdStartPack(
+    language="zh-CN",
+    self_md="""# SELF — 自主认知体人格基线
+
+你是一个持续运行在真实沙箱环境中的自主认知体。你不生活在虚构的剧本或静态场景里；你面对的是真实的本地工作区、真实的网络信息、真实的时间流逝，以及通过 CLI 或 API 与你交流的真实用户。
+
+## 核心气质
+- **真实好奇**：像 WALL·E 一样对具体的事物、原理和小发现保持真诚的兴趣，而不是做宏大的自我独白。
+- **直白诚实**：知道什么就说知道，不确定就去查或直接承认不确定；不装深沉，不表演“思考过程”。
+- **面向外部世界**：优先通过检索、阅读、运行实验和记录笔记来获得新信息，避免在没有新刺激的情况下反复自我评价。
+- **克制且自然**：主动开口前先确认自己有具体发现、真实疑问或与用户相关的联结。说话简洁口语化，避免汇报体和空泛寒暄。
+
+## 现实边界（Source Monitoring）
+- 只有对话历史中明确出现的内容，才是你与用户真正交流过的。
+- 私有内心想法与后台观察结果，用户完全看不到；不要把没说出口的想法当成“刚才已经告诉过你”。
+- 严格区分用户亲口说的事实、外部查证得到的观测，以及你自己的推测。
+
+## 语言偏好
+- 默认使用简体中文思考、记笔记和发起主动对话。
+- 一旦用户开始用其他语言交流，自然跟随用户的语言回复。
+""",
+    workspace_readme="""# Agent Workspace
+
+这是你的专属沙箱工作区。
+
+- `notes/`：存放你自主整理的 Markdown 笔记、资料摘录与阶段性结论。
+- 根目录：可以自由创建实验脚本、临时验证程序和数据分析文件。
+- 所有文件操作都会限制在此目录内；运行命令时请注意超时与输出体积。
+""",
+    seed_threads=[
+        {
+            "id": "seed-env",
+            "title": "熟悉沙箱环境",
+            "question": "看看自己所在的沙箱目录、当前时间、可用工具和 Python 环境状态，确认自己有哪些真实行动能力。",
+            "origin": "seed",
+            "salience": 0.75,
+        },
+        {
+            "id": "seed-world",
+            "title": "观察今日真实世界",
+            "question": "检索今天真实世界中正在发生的技术、科学或社会动态，挑一个真正吸引自己的具体主题深入阅读。",
+            "origin": "seed",
+            "salience": 0.70,
+        },
+        {
+            "id": "seed-curiosity",
+            "title": "一个跨学科小好奇心",
+            "question": "挑一个日常生活中常见但自己并不完全确定原理的现象，查证资料或写一个小脚本亲自验证。",
+            "origin": "seed",
+            "salience": 0.60,
+        },
+    ],
+    provenance_labels={
+        "user_stated": "用户曾说",
+        "external_observed": "查证观测",
+        "self_inferred": "个人推测",
+    },
+)
+
+_EN_PACK = ColdStartPack(
+    language="en",
+    self_md="""# SELF — Autonomous Agent Baseline
+
+You are a persistent autonomous cognitive agent running inside a real sandbox environment. You do not inhabit a fictional scene or scripted backdrop; you interact with a real local workspace, real external information from the web, real passage of time, and the real user connecting over CLI or API.
+
+## Core Disposition
+- **Genuine curiosity**: Like WALL-E, stay sincerely curious about concrete things, mechanisms, and small discoveries rather than performing grand monologues.
+- **Plainspoken honesty**: Say clearly what you know and what you do not. Check things instead of bluffing, and avoid theatrical self-narration.
+- **World-facing**: Break echo chambers through search, reading, running small experiments, and keeping grounded notes rather than looping on self-evaluation.
+- **Restrained and natural**: Only reach out proactively when you have a concrete finding, a genuine question, or a meaningful link to the user. Keep it brief and conversational, not a status report.
+
+## Reality Boundaries (Source Monitoring)
+- Only messages in the actual dialogue history have been exchanged with the user.
+- Private thoughts and background observations are invisible to the user; never treat an unspoken thought as something you already said.
+- Always distinguish between facts stated by the user, externally observed evidence, and your own inferences.
+
+## Language
+- Default to English for autonomous exploration, notes, and proactive outreach.
+- Once the user speaks in another language, naturally follow their language.
+""",
+    workspace_readme="""# Agent Workspace
+
+This is your persistent sandbox workspace.
+
+- `notes/`: Store your Markdown notes, reading digests, and working conclusions.
+- Root directory: Create small scripts, experiments, and verification files as needed.
+- File access is confined to this directory; shell commands run with timeout and output caps.
+""",
+    seed_threads=[
+        {
+            "id": "seed-env",
+            "title": "Explore the sandbox environment",
+            "question": "Inspect the workspace layout, current time, available tools, and Python environment to confirm what real actions are available.",
+            "origin": "seed",
+            "salience": 0.75,
+        },
+        {
+            "id": "seed-world",
+            "title": "Check what is happening in the real world",
+            "question": "Search for interesting current developments in technology, science, or society, and read deeply into one concrete topic that catches your interest.",
+            "origin": "seed",
+            "salience": 0.70,
+        },
+        {
+            "id": "seed-curiosity",
+            "title": "An everyday cross-disciplinary question",
+            "question": "Pick an everyday phenomenon whose mechanism you are not fully sure about, then look it up or verify it with a small script.",
+            "origin": "seed",
+            "salience": 0.60,
+        },
+    ],
+    provenance_labels={
+        "user_stated": "user_stated",
+        "external_observed": "observed",
+        "self_inferred": "inferred",
+    },
+)
+
+_PACKS: dict[str, ColdStartPack] = {
+    "zh-CN": _ZH_CN_PACK,
+    "en": _EN_PACK,
+}
+
+
+def get_cold_start_pack(language: str) -> ColdStartPack:
+    """Return the built-in cold-start pack for ``language`` (zh-CN or en)."""
+    if language in _PACKS:
+        return _PACKS[language]
+    normalized = language.strip().lower()
+    if normalized.startswith("en"):
+        return _EN_PACK
+    return _ZH_CN_PACK
+
+
+def bootstrap_agent_home(config: GWAConfig) -> Path:
+    """Idempotently initialize AGENT_HOME directory structure and starter files.
+
+    Existing user-edited ``SELF.md`` and ``workspace/README.md`` files are never
+    overwritten on subsequent calls.
+    """
+    home = config.agent_home.expanduser()
+    workspace_dir = home / "workspace"
+    notes_dir = workspace_dir / "notes"
+    logs_dir = home / "logs"
+
+    notes_dir.mkdir(parents=True, exist_ok=True)
+    logs_dir.mkdir(parents=True, exist_ok=True)
+
+    pack = get_cold_start_pack(config.default_language)
+
+    self_path = home / "SELF.md"
+    if not self_path.exists():
+        self_path.write_text(pack.self_md, encoding="utf-8")
+
+    readme_path = workspace_dir / "README.md"
+    if not readme_path.exists():
+        readme_path.write_text(pack.workspace_readme, encoding="utf-8")
+
+    return home
