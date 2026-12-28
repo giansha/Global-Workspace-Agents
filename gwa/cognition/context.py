@@ -169,6 +169,7 @@ def build_system1_messages(
     now: datetime | None = None,
     *,
     dialogue_limit: int = 20,
+    skill_catalog: str = "",
 ) -> list[dict]:
     """Build native multi-turn System 1 chat messages with strict Source Monitoring.
 
@@ -241,7 +242,13 @@ def build_system1_messages(
         ]
     )
 
-    system_content = f"{self_md.strip()}\n\n{snapshot_block}" if self_md.strip() else snapshot_block
+    sections: list[str] = []
+    if self_md.strip():
+        sections.append(self_md.strip())
+    sections.append(snapshot_block)
+    if skill_catalog.strip():
+        sections.append(f"<available_skills>\n{skill_catalog.strip()}\n</available_skills>")
+    system_content = "\n\n".join(sections)
 
     messages: list[dict] = [{"role": "system", "content": system_content}]
     for entry in dialogue:
@@ -256,6 +263,8 @@ def build_system2_snapshot(
     drives: DriveState,
     language: str,
     now: datetime | None = None,
+    *,
+    skill_catalog: str = "",
 ) -> str:
     """Build the structured System 2 ``<workspace_snapshot>`` with zero fake user turns."""
     current = _utc_now(now)
@@ -302,45 +311,53 @@ def build_system2_snapshot(
         f"- unanswered_proactive: {drives.unanswered_proactive}",
     ]
 
-    snapshot = "\n".join(
-        [
-            "<workspace_snapshot>",
-            "<clock_and_silence>",
-            *clock_lines,
-            "</clock_and_silence>",
-            "",
-            "<dialogue_with_user>",
-            dialogue_note,
-            _format_dialogue_for_system2(dialogue, is_zh),
-            "</dialogue_with_user>",
-            "",
-            "<your_private_thoughts>",
-            thought_note,
-            _format_inner(inner, is_zh),
-            "</your_private_thoughts>",
-            "",
-            "<recent_observations>",
-            _format_actions(actions, is_zh),
-            "</recent_observations>",
-            "",
-            "<open_threads>",
-            _format_threads(threads, is_zh),
-            "</open_threads>",
-            "",
-            "<drives>",
-            *drive_lines,
-            "</drives>",
-            "",
-            "<beliefs_and_user_model>",
-            _format_beliefs_and_user_model(beliefs, user_facts, labels, is_zh),
-            "</beliefs_and_user_model>",
-            "",
-            "<recalled_memories>",
-            _format_recalled(recalled, labels, is_zh),
-            "</recalled_memories>",
-            "</workspace_snapshot>",
-        ]
-    )
+    workspace_sections = [
+        "<workspace_snapshot>",
+        "<clock_and_silence>",
+        *clock_lines,
+        "</clock_and_silence>",
+        "",
+        "<dialogue_with_user>",
+        dialogue_note,
+        _format_dialogue_for_system2(dialogue, is_zh),
+        "</dialogue_with_user>",
+        "",
+        "<your_private_thoughts>",
+        thought_note,
+        _format_inner(inner, is_zh),
+        "</your_private_thoughts>",
+        "",
+        "<recent_observations>",
+        _format_actions(actions, is_zh),
+        "</recent_observations>",
+        "",
+        "<open_threads>",
+        _format_threads(threads, is_zh),
+        "</open_threads>",
+        "",
+        "<drives>",
+        *drive_lines,
+        "</drives>",
+        "",
+        "<beliefs_and_user_model>",
+        _format_beliefs_and_user_model(beliefs, user_facts, labels, is_zh),
+        "</beliefs_and_user_model>",
+        "",
+        "<recalled_memories>",
+        _format_recalled(recalled, labels, is_zh),
+        "</recalled_memories>",
+    ]
+    if skill_catalog.strip():
+        workspace_sections.extend(
+            [
+                "",
+                "<available_skills>",
+                skill_catalog.strip(),
+                "</available_skills>",
+            ]
+        )
+    workspace_sections.append("</workspace_snapshot>")
+    snapshot = "\n".join(workspace_sections)
 
     if self_md.strip():
         return f"{self_md.strip()}\n\n{snapshot}"
