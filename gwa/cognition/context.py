@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any
 
 from gwa.bootstrap import get_cold_start_pack
 from gwa.storage.db import StateStore
@@ -16,6 +17,9 @@ from gwa.storage.models import (
     OpenThread,
     UserFact,
 )
+
+if TYPE_CHECKING:
+    from gwa.media.store import MediaStore
 
 
 def _utc_now(now: datetime | None = None) -> datetime:
@@ -170,6 +174,9 @@ def build_system1_messages(
     *,
     dialogue_limit: int = 20,
     skill_catalog: str = "",
+    media_store: MediaStore | None = None,
+    vision_enabled: bool = True,
+    max_vision_images: int = 3,
 ) -> list[dict]:
     """Build native multi-turn System 1 chat messages with strict Source Monitoring.
 
@@ -250,9 +257,51 @@ def build_system1_messages(
         sections.append(f"<available_skills>\n{skill_catalog.strip()}\n</available_skills>")
     system_content = "\n\n".join(sections)
 
+    image_positions: list[tuple[int, int]] = []
+    for entry_idx, entry in enumerate(dialogue):
+        if entry.role != "user" or not entry.attachments:
+            continue
+        for att_idx, att in enumerate(entry.attachments):
+            if isinstance(att, dict) and att.get("kind") == "image" and att.get("id"):
+                image_positions.append((entry_idx, att_idx))
+
+    if vision_enabled and media_store is not None and max_vision_images > 0:
+        active_images: set[tuple[int, int]] = set(image_positions[-max_vision_images:])
+    else:
+        active_images = set()
+
     messages: list[dict] = [{"role": "system", "content": system_content}]
-    for entry in dialogue:
-        messages.append({"role": entry.role, "content": entry.content})
+    for entry_idx, entry in enumerate(dialogue):
+        if entry.role != "user" or not entry.attachments:
+            messages.append({"role": entry.role, "content": entry.content})
+            continue
+
+        image_parts: list[dict[str, Any]] = []
+        placeholders: list[str] = []
+        for att_idx, att in enumerate(entry.attachments):
+            if not isinstance(att, dict) or att.get("kind") != "image":
+                continue
+            att_id = str(att.get("id") or "unknown")
+            if (entry_idx, att_idx) in active_images and media_store is not None:
+                data_uri = media_store.to_data_uri(att_id)
+                if data_uri:
+                    image_parts.append(
+                        {"type": "image_url", "image_url": {"url": data_uri}}
+                    )
+                    continue
+            placeholders.append(f"[attached image: {att_id}]")
+
+        text_pieces = [p for p in (entry.content, *placeholders) if p]
+        if image_parts:
+            content_parts: list[dict[str, Any]] = []
+            if text_pieces:
+                content_parts.append({"type": "text", "text": "\n".join(text_pieces)})
+            content_parts.extend(image_parts)
+            messages.append({"role": entry.role, "content": content_parts})
+        elif placeholders:
+            messages.append({"role": entry.role, "content": "\n".join(text_pieces)})
+        else:
+            messages.append({"role": entry.role, "content": entry.content})
     return messages
 
 

@@ -243,6 +243,73 @@ def _is_stream_options_error(exc: BadRequestError) -> bool:
     return "stream_options" in _error_text(exc)
 
 
+_VISION_PLACEHOLDER = "[Image attached, but current model does not support vision]"
+
+
+def _has_vision_content(messages: list[dict[str, Any]]) -> bool:
+    for msg in messages:
+        content = msg.get("content")
+        if isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "image_url":
+                    return True
+    return False
+
+
+def _is_vision_param_error(exc: BadRequestError) -> bool:
+    msg = _error_text(exc)
+    if "stream_options" in msg:
+        return False
+    vision_tokens = (
+        "image_url",
+        "image input",
+        "images are not",
+        "multimodal",
+        "vision",
+        "content must be a string",
+        "expected a string",
+        "input_image",
+        "does not support image",
+        "not support image",
+    )
+    return any(tok in msg for tok in vision_tokens)
+
+
+def _strip_vision_content(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Replace OpenAI ``image_url`` blocks with text-only fallback placeholders."""
+    downgraded: list[dict[str, Any]] = []
+    for msg in messages:
+        content = msg.get("content")
+        if not isinstance(content, list):
+            downgraded.append(msg)
+            continue
+        has_image = any(
+            isinstance(part, dict) and part.get("type") == "image_url"
+            for part in content
+        )
+        if not has_image:
+            downgraded.append(msg)
+            continue
+        parts: list[str] = []
+        for part in content:
+            if not isinstance(part, dict):
+                parts.append(str(part))
+            elif part.get("type") == "text":
+                text = str(part.get("text") or "")
+                if text:
+                    parts.append(text)
+            elif part.get("type") == "image_url":
+                parts.append(_VISION_PLACEHOLDER)
+            else:
+                text = part.get("text")
+                if text:
+                    parts.append(str(text))
+        new_msg = dict(msg)
+        new_msg["content"] = "\n".join(parts)
+        downgraded.append(new_msg)
+    return downgraded
+
+
 def _is_thinking_param_error(exc: BadRequestError) -> bool:
     msg = _error_text(exc)
     if "stream_options" in msg:
@@ -272,6 +339,7 @@ class LLMClient:
         self.trace_logger = trace_logger
         self._effective_thinking_style: ThinkingParamStyle = config.thinking_param_style
         self._stream_options_supported = True
+        self._vision_unsupported: set[str] = set()
         self._retry_base_delay = 0.5
         self._client = AsyncOpenAI(
             api_key=config.api_key or "not-needed",
@@ -299,11 +367,21 @@ class LLMClient:
         *,
         stream: bool,
     ) -> tuple[Any, ThinkingParamStyle]:
-        """Call chat.completions.create with thinking-param downgrade and transient retries."""
+        """Call chat.completions.create with thinking/vision downgrade and transient retries."""
         transient_attempt = 0
+        model = str(base_kwargs.get("model", ""))
+        current_messages = base_kwargs.get("messages")
+        if (
+            model in self._vision_unsupported
+            and isinstance(current_messages, list)
+            and _has_vision_content(current_messages)
+        ):
+            current_messages = _strip_vision_content(current_messages)
 
         while True:
             kwargs = dict(base_kwargs)
+            if current_messages is not None:
+                kwargs["messages"] = current_messages
             thinking_kwargs = self._build_thinking_kwargs(thinking_mode)
             kwargs.update(thinking_kwargs)
             style_used = self._effective_thinking_style
@@ -319,6 +397,15 @@ class LLMClient:
             except BadRequestError as exc:
                 if stream and self._stream_options_supported and _is_stream_options_error(exc):
                     self._stream_options_supported = False
+                    continue
+                if (
+                    model
+                    and isinstance(current_messages, list)
+                    and _has_vision_content(current_messages)
+                    and _is_vision_param_error(exc)
+                ):
+                    self._vision_unsupported.add(model)
+                    current_messages = _strip_vision_content(current_messages)
                     continue
                 if (
                     thinking_kwargs
