@@ -1,170 +1,310 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 760" width="1120" height="760" role="img" aria-label="Global Workspace Agents v2 双系统认知架构图">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 620" width="1120" height="620" role="img" aria-label="Global Workspace Agents v2 双系统认知架构图">
   <defs>
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0b1120"/>
-      <stop offset="100%" stop-color="#111827"/>
-    </linearGradient>
-    <linearGradient id="homeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#1e1b4b"/>
-      <stop offset="100%" stop-color="#1e293b"/>
-    </linearGradient>
-    <linearGradient id="s1Grad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#083344"/>
-      <stop offset="100%" stop-color="#0f172a"/>
-    </linearGradient>
-    <linearGradient id="s2Grad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#064e3b"/>
-      <stop offset="100%" stop-color="#0f172a"/>
-    </linearGradient>
-    <linearGradient id="daemonGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#172554"/>
-      <stop offset="100%" stop-color="#1e293b"/>
-    </linearGradient>
-    <marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#22d3ee"/>
-    </marker>
-    <marker id="arrowEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
-    </marker>
-    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
-    </marker>
-    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#60a5fa"/>
-    </marker>
-    <marker id="arrowViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#a78bfa"/>
-    </marker>
     <style>
-      .font { font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .fig-title { font: 700 15px "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #0f172a; }
+      .fig-sub { font: 500 11px "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #64748b; }
+      .zone-label { font: 700 11px "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; letter-spacing: 0.35px; }
+      .node-title { font: 700 12.5px "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #0f172a; }
+      .node-sub { font: 500 10.5px "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #475569; }
+      .chip { font: 600 10.5px "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+      .mono { font: 600 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .edge-label { font: 600 10px "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #475569; }
+      .edge-red { font: 600 10px "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #dc2626; }
+      .legend { font: 500 10.5px "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #475569; }
     </style>
+
+    <filter id="cardShadow" x="-6%" y="-6%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7c3aed"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#dc2626"/>
+    </marker>
   </defs>
 
-  <!-- Outer Frame -->
-  <rect x="0" y="0" width="1120" height="760" rx="18" fill="url(#bgGrad)" stroke="#1e293b" stroke-width="2"/>
+  <!-- 顶会论文风白纸画布 -->
+  <rect x="1" y="1" width="1118" height="618" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
 
-  <!-- Header -->
-  <text x="40" y="44" class="font" font-size="22" font-weight="700" fill="#f8fafc">Global Workspace Agents (GWA v2) — 双系统认知架构</text>
-  <text x="40" y="66" class="font" font-size="13" fill="#94a3b8">双过程全局工作空间 · 四层源监控隔离 · 潜意识思维链分流 · 持久化真实沙箱</text>
-  <rect x="926" y="24" width="154" height="28" rx="14" fill="#1e293b" stroke="#334155" stroke-width="1"/>
-  <text x="1003" y="43" text-anchor="middle" class="mono" font-size="12" fill="#38bdf8">v2/autonomous-gwt</text>
+  <!-- 顶部图题 -->
+  <text x="28" y="29" class="fig-title">Global Workspace Agents (GWA v2) —— 双系统自主认知架构</text>
+  <text x="1092" y="29" text-anchor="end" class="fig-sub">非阻塞系统 1 · 自主全局工作空间系统 2 · 四层记忆溯源隔离</text>
+  <line x1="28" y1="39" x2="1092" y2="39" stroke="#e2e8f0" stroke-width="1"/>
 
-  <!-- TOP BAND: Persistent AGENT_HOME -->
-  <rect x="36" y="86" width="1048" height="128" rx="14" fill="url(#homeGrad)" stroke="#6366f1" stroke-width="1.5"/>
-  <text x="56" y="110" class="font" font-size="14" font-weight="700" fill="#c7d2fe">持久化状态目录 AGENT_HOME</text>
-  <text x="272" y="110" class="mono" font-size="12" fill="#818cf8">./agent_home  |  Docker 挂载卷 /data/agent</text>
+  <!-- ==================== 左栏：用户交互 & 真实沙箱 ==================== -->
 
-  <!-- 4 Cards inside AGENT_HOME -->
-  <rect x="56" y="124" width="206" height="74" rx="10" fill="#0f172a" stroke="#4f46e5" stroke-width="1"/>
-  <text x="70" y="146" class="mono" font-size="13" font-weight="700" fill="#e0e7ff">SELF.md</text>
-  <text x="70" y="166" class="font" font-size="11.5" fill="#cbd5e1">可自由定制的核心人格</text>
-  <text x="70" y="183" class="font" font-size="11.5" fill="#94a3b8">说话风格、兴趣爱好与边界</text>
+  <!-- 用户 / CLI & SSE -->
+  <g filter="url(#cardShadow)">
+    <rect x="28" y="72" width="174" height="96" rx="10" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/>
+  </g>
+  <circle cx="52" cy="98" r="7" fill="none" stroke="#334155" stroke-width="1.6"/>
+  <path d="M 41 116 C 41 109 63 109 63 116" fill="none" stroke="#334155" stroke-width="1.6" stroke-linecap="round"/>
+  <text x="72" y="102" class="node-title">用户 / 终端 CLI</text>
+  <text x="72" y="118" class="node-sub">实时对话 · SSE 观测</text>
+  <rect x="42" y="134" width="146" height="22" rx="6" fill="#e2e8f0"/>
+  <text x="115" y="149" text-anchor="middle" class="mono" fill="#334155">gwa chat / daemon</text>
 
-  <rect x="278" y="124" width="242" height="74" rx="10" fill="#0f172a" stroke="#4f46e5" stroke-width="1"/>
-  <text x="292" y="146" class="mono" font-size="13" font-weight="700" fill="#e0e7ff">workspace/</text>
-  <text x="292" y="166" class="font" font-size="11.5" fill="#cbd5e1">真实 Linux 沙箱（notes/、scripts/）</text>
-  <text x="292" y="183" class="font" font-size="11.5" fill="#94a3b8">路径沙箱文件 · 进程组超时 Shell</text>
+  <!-- 真实沙箱环境 -->
+  <rect x="28" y="228" width="174" height="236" rx="12" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5" stroke-dasharray="5 3"/>
+  <text x="42" y="250" class="zone-label" fill="#047857">真实沙箱环境</text>
 
-  <rect x="536" y="124" width="320" height="74" rx="10" fill="#0f172a" stroke="#4f46e5" stroke-width="1"/>
-  <text x="550" y="146" class="mono" font-size="13" font-weight="700" fill="#e0e7ff">state.db (SQLite WAL)</text>
-  <text x="550" y="166" class="font" font-size="11.5" fill="#cbd5e1">三流硬隔离：dialogue · inner_stream · action_log</text>
-  <text x="550" y="183" class="font" font-size="11.5" fill="#94a3b8">线索队列 · 内驱力 · 观点 · 用户画像 · 向量记忆</text>
+  <g filter="url(#cardShadow)">
+    <rect x="42" y="264" width="146" height="52" rx="8" fill="#ffffff" stroke="#34d399" stroke-width="1.3"/>
+  </g>
+  <text x="115" y="286" text-anchor="middle" class="node-title">联网检索与抓取</text>
+  <text x="115" y="303" text-anchor="middle" class="mono" fill="#047857">web_search · fetch</text>
 
-  <rect x="872" y="124" width="194" height="74" rx="10" fill="#0f172a" stroke="#4f46e5" stroke-width="1"/>
-  <text x="886" y="146" class="mono" font-size="13" font-weight="700" fill="#e0e7ff">logs/traces.jsonl</text>
-  <text x="886" y="166" class="font" font-size="11.5" fill="#cbd5e1">剥离的潜意识 CoT 与耗时</text>
-  <text x="886" y="183" class="font" font-size="11.5" fill="#94a3b8">绝不泄露至对话或记忆</text>
+  <g filter="url(#cardShadow)">
+    <rect x="42" y="328" width="146" height="52" rx="8" fill="#ffffff" stroke="#34d399" stroke-width="1.3"/>
+  </g>
+  <text x="115" y="350" text-anchor="middle" class="node-title">持久化工作区</text>
+  <text x="115" y="367" text-anchor="middle" class="mono" fill="#047857">notes/ · 路径沙箱</text>
 
-  <!-- Arrows from AGENT_HOME -->
-  <line x1="230" y1="214" x2="230" y2="250" stroke="#22d3ee" stroke-width="2" marker-end="url(#arrowCyan)" marker-start="url(#arrowViolet)"/>
-  <text x="242" y="237" class="font" font-size="11" fill="#67e8f9">无阻塞直读 WAL 快照</text>
+  <g filter="url(#cardShadow)">
+    <rect x="42" y="392" width="146" height="52" rx="8" fill="#ffffff" stroke="#34d399" stroke-width="1.3"/>
+  </g>
+  <text x="115" y="414" text-anchor="middle" class="node-title">受限命令执行</text>
+  <text x="115" y="431" text-anchor="middle" class="mono" fill="#047857">non-root · 超时强杀</text>
 
-  <line x1="740" y1="214" x2="740" y2="250" stroke="#34d399" stroke-width="2" marker-end="url(#arrowEmerald)" marker-start="url(#arrowViolet)"/>
-  <text x="752" y="237" class="font" font-size="11" fill="#6ee7b7">读写沙箱文件、结构化记忆与追踪日志</text>
+  <!-- ==================== 中上：系统 1 ==================== -->
+  <rect x="246" y="68" width="504" height="106" rx="12" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="5 3"/>
+  <text x="262" y="88" class="zone-label" fill="#1d4ed8">系统 1 · 快速响应回路（非阻塞）</text>
 
-  <!-- MIDDLE LEFT: SYSTEM 1 -->
-  <rect x="36" y="256" width="388" height="366" rx="14" fill="url(#s1Grad)" stroke="#06b6d4" stroke-width="1.5"/>
-  <text x="56" y="284" class="font" font-size="15" font-weight="700" fill="#67e8f9">SYSTEM 1 · 实时对话快通道</text>
-  <text x="56" y="303" class="font" font-size="11.5" fill="#a5f3fc">秒级流式接话 · 绝不被后台慢 I/O 阻塞</text>
+  <g filter="url(#cardShadow)">
+    <rect x="262" y="100" width="140" height="58" rx="8" fill="#ffffff" stroke="#60a5fa" stroke-width="1.4"/>
+  </g>
+  <text x="332" y="123" text-anchor="middle" class="node-title">上下文装配</text>
+  <text x="332" y="141" text-anchor="middle" class="node-sub">P_Self + 混合召回</text>
 
-  <rect x="56" y="320" width="348" height="62" rx="10" fill="#0f172a" stroke="#0891b2" stroke-width="1"/>
-  <text x="70" y="341" class="font" font-size="12.5" font-weight="700" fill="#e0f2fe">1. 抢占标记与快速召回</text>
-  <text x="70" y="359" class="font" font-size="11.5" fill="#cbd5e1">立即递增 <tspan class="mono" fill="#fbbf24">interaction_epoch</tspan>；清零未回复计数</text>
-  <text x="70" y="375" class="font" font-size="11.5" fill="#94a3b8">NumPy 余弦 / 中文 FTS5 情景记忆召回（&lt;2ms）</text>
+  <g filter="url(#cardShadow)">
+    <rect x="432" y="100" width="144" height="58" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.6"/>
+  </g>
+  <text x="504" y="123" text-anchor="middle" class="node-title">实时对话执行</text>
+  <text x="504" y="141" text-anchor="middle" class="node-sub">工具查证 + 回复</text>
 
-  <rect x="56" y="396" width="348" height="78" rx="10" fill="#0f172a" stroke="#0891b2" stroke-width="1"/>
-  <text x="70" y="417" class="font" font-size="12.5" font-weight="700" fill="#e0f2fe">2. 四层源监控消息组装</text>
-  <text x="70" y="435" class="font" font-size="11.5" fill="#cbd5e1"><tspan class="mono" fill="#67e8f9">system</tspan>：SELF.md + &lt;private_mind_snapshot&gt;</text>
-  <text x="70" y="452" class="font" font-size="11.5" fill="#cbd5e1"><tspan class="mono" fill="#67e8f9">messages</tspan>：严格只含真实 <tspan class="mono">user</tspan>/<tspan class="mono">assistant</tspan> 对话</text>
-  <text x="70" y="467" class="font" font-size="11" fill="#94a3b8">显式声明私有想法用户不可见，杜绝角色混淆</text>
+  <g filter="url(#cardShadow)">
+    <rect x="606" y="100" width="128" height="58" rx="8" fill="#ffffff" stroke="#60a5fa" stroke-width="1.4"/>
+  </g>
+  <text x="670" y="123" text-anchor="middle" class="node-title">流式回复输出</text>
+  <text x="670" y="141" text-anchor="middle" class="mono" fill="#475569">origin: reactive</text>
 
-  <rect x="56" y="488" width="348" height="114" rx="10" fill="#0f172a" stroke="#0891b2" stroke-width="1"/>
-  <text x="70" y="509" class="font" font-size="12.5" font-weight="700" fill="#e0f2fe">3. 流式回复与按需工具升档</text>
-  <text x="70" y="527" class="font" font-size="11.5" fill="#cbd5e1"><tspan class="mono" fill="#38bdf8">main_model</tspan>（聊天思考预算 off）实时流式输出</text>
-  <text x="70" y="544" class="font" font-size="11.5" fill="#cbd5e1">有界工具循环（最多 5 步）+ 无工具保底收口回复</text>
-  <text x="70" y="561" class="font" font-size="11.5" fill="#cbd5e1">仅写入型工具短持细粒度 <tspan class="mono" fill="#fbbf24">workspace_lock</tspan></text>
-  <text x="70" y="578" class="font" font-size="11.5" fill="#f87171">System 1 永不暴露 message_user 主动发声工具</text>
-  <text x="70" y="594" class="font" font-size="11" fill="#94a3b8">原生 CoT 统一剥离 → 仅写 traces 与 /thinking</text>
+  <line x1="402" y1="129" x2="430" y2="129" stroke="#2563eb" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <line x1="576" y1="129" x2="604" y2="129" stroke="#2563eb" stroke-width="1.6" marker-end="url(#arr-blue)"/>
 
-  <!-- Epoch Fence Horizontal Arrow -->
-  <line x1="424" y1="352" x2="462" y2="352" stroke="#fbbf24" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arrowAmber)"/>
-  <rect x="427" y="362" width="34" height="58" rx="6" fill="#451a03" stroke="#f59e0b" stroke-width="1"/>
-  <text x="444" y="381" text-anchor="middle" class="mono" font-size="9.5" fill="#fde68a">epoch</text>
-  <text x="444" y="395" text-anchor="middle" class="font" font-size="9.5" fill="#fde68a">隔离</text>
-  <text x="444" y="409" text-anchor="middle" class="font" font-size="9.5" fill="#fde68a">与锁</text>
+  <!-- ==================== 中部：系统 2（全局工作空间） ==================== -->
+  <rect x="246" y="224" width="504" height="202" rx="12" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5" stroke-dasharray="5 3"/>
+  <text x="262" y="244" class="zone-label" fill="#6d28d9">系统 2 · 自主全局工作空间（Epoch 抢占防护）</text>
 
-  <!-- MIDDLE RIGHT: SYSTEM 2 -->
-  <rect x="466" y="256" width="618" height="366" rx="14" fill="url(#s2Grad)" stroke="#10b981" stroke-width="1.5"/>
-  <text x="486" y="284" class="font" font-size="15" font-weight="700" fill="#6ee7b7">SYSTEM 2 · 后台自主认知循环</text>
-  <text x="486" y="303" class="font" font-size="11.5" fill="#a7f3d0">自适应节拍调度 · 每小时周期数与每日 Token 预算护栏</text>
+  <!-- 阶段一：稳态驱力 -->
+  <g filter="url(#cardShadow)">
+    <rect x="262" y="256" width="130" height="156" rx="9" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5"/>
+  </g>
+  <text x="327" y="276" text-anchor="middle" class="node-title" fill="#92400e">稳态驱力引擎</text>
+  <text x="327" y="291" text-anchor="middle" class="node-sub">确定性动力学更新</text>
 
-  <rect x="486" y="318" width="578" height="56" rx="10" fill="#0f172a" stroke="#059669" stroke-width="1"/>
-  <text x="500" y="338" class="font" font-size="12.5" font-weight="700" fill="#d1fae5">1. 感知与稳态内驱力计算（确定性状态机 · 0 LLM 调用）</text>
-  <text x="500" y="357" class="mono" font-size="11.5" fill="#34d399">curiosity</text>
-  <text x="568" y="357" class="font" font-size="11.5" fill="#64748b">·</text>
-  <text x="578" y="357" class="mono" fill="#fbbf24" font-size="11.5">boredom</text>
-  <text x="636" y="357" class="font" font-size="11.5" fill="#64748b">·</text>
-  <text x="646" y="357" class="mono" fill="#f472b6" font-size="11.5">social_urge</text>
-  <text x="732" y="357" class="font" font-size="11.5" fill="#64748b">·</text>
-  <text x="742" y="357" class="mono" fill="#a78bfa" font-size="11.5">consolidation_pressure</text>
-  <text x="904" y="357" class="font" font-size="11" fill="#94a3b8">+ 线索衰减</text>
+  <rect x="275" y="302" width="104" height="20" rx="5" fill="#fef3c7" stroke="#fbbf24" stroke-width="1"/>
+  <text x="327" y="316" text-anchor="middle" class="chip" fill="#92400e">好奇心 Curiosity</text>
+  <rect x="275" y="328" width="104" height="20" rx="5" fill="#fef3c7" stroke="#fbbf24" stroke-width="1"/>
+  <text x="327" y="342" text-anchor="middle" class="chip" fill="#92400e">社交欲 Social</text>
+  <rect x="275" y="354" width="104" height="20" rx="5" fill="#fef3c7" stroke="#fbbf24" stroke-width="1"/>
+  <text x="327" y="368" text-anchor="middle" class="chip" fill="#92400e">整理欲 Coherence</text>
+  <rect x="275" y="380" width="104" height="20" rx="5" fill="#fef3c7" stroke="#fbbf24" stroke-width="1"/>
+  <text x="327" y="394" text-anchor="middle" class="chip" fill="#92400e">精力 Energy</text>
 
-  <rect x="486" y="386" width="578" height="72" rx="10" fill="#0f172a" stroke="#059669" stroke-width="1"/>
-  <text x="500" y="406" class="font" font-size="12.5" font-weight="700" fill="#d1fae5">2. 并行异质轻量冲动竞争（<tspan class="mono" fill="#38bdf8">fast_model</tspan>，thinking=off）</text>
-  <rect x="500" y="416" width="174" height="32" rx="6" fill="#1e293b" stroke="#34d399" stroke-width="1"/>
-  <text x="587" y="436" text-anchor="middle" class="font" font-size="11.5" font-weight="600" fill="#a7f3d0">Explorer（探索/实验）</text>
+  <!-- 阶段二：并行冲动竞争 -->
+  <g filter="url(#cardShadow)">
+    <rect x="418" y="256" width="134" height="156" rx="9" fill="#ffffff" stroke="#a78bfa" stroke-width="1.5"/>
+  </g>
+  <text x="485" y="276" text-anchor="middle" class="node-title">并行冲动竞争</text>
+  <text x="485" y="291" text-anchor="middle" class="node-sub">提案生成与打分</text>
 
-  <rect x="688" y="416" width="174" height="32" rx="6" fill="#1e293b" stroke="#a78bfa" stroke-width="1"/>
-  <text x="775" y="436" text-anchor="middle" class="font" font-size="11.5" font-weight="600" fill="#ddd6fe">Synthesizer（笔记沉淀）</text>
+  <rect x="431" y="302" width="108" height="22" rx="5" fill="#ede9fe"/>
+  <text x="485" y="317" text-anchor="middle" class="chip" fill="#5b21b6">探索派 Explorer</text>
+  <rect x="431" y="330" width="108" height="22" rx="5" fill="#ede9fe"/>
+  <text x="485" y="345" text-anchor="middle" class="chip" fill="#5b21b6">社交派 Social</text>
+  <rect x="431" y="358" width="108" height="22" rx="5" fill="#ede9fe"/>
+  <text x="485" y="373" text-anchor="middle" class="chip" fill="#5b21b6">整理派 Synthesizer</text>
 
-  <rect x="876" y="416" width="174" height="32" rx="6" fill="#1e293b" stroke="#f59e0b" stroke-width="1" stroke-dasharray="4,2"/>
-  <text x="963" y="436" text-anchor="middle" class="font" font-size="11.5" font-weight="600" fill="#fde68a">Social*（仅门控开放）</text>
+  <rect x="431" y="386" width="108" height="19" rx="9" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.1"/>
+  <text x="485" y="399" text-anchor="middle" class="chip" fill="#b45309">主动发言门控</text>
 
-  <rect x="486" y="470" width="578" height="74" rx="10" fill="#0f172a" stroke="#059669" stroke-width="1"/>
-  <text x="500" y="490" class="font" font-size="12.5" font-weight="700" fill="#d1fae5">3. Executive 竞争点火与真实行动（<tspan class="mono" fill="#38bdf8">main_model</tspan>，潜意识 CoT 剥离入日志）</text>
-  <text x="500" y="509" class="font" font-size="10.8" fill="#cbd5e1">工具集：<tspan class="mono" fill="#6ee7b7">web_search</tspan> · <tspan class="mono" fill="#6ee7b7">web_fetch</tspan> · <tspan class="mono" fill="#6ee7b7">run_shell</tspan> · <tspan class="mono" fill="#6ee7b7">read/write_file</tspan> · <tspan class="mono" fill="#6ee7b7">manage_thread</tspan> · <tspan class="mono" fill="#6ee7b7">update_belief</tspan></text>
-  <text x="500" y="528" class="font" font-size="11.5" fill="#fde68a">主动发声门控：冷却/未读上限/实证锚定全通过才暴露 <tspan class="mono" font-weight="700">message_user</tspan>，并受 epoch 隔离</text>
+  <!-- 阶段三：全局工作空间执行官 -->
+  <g filter="url(#cardShadow)">
+    <rect x="590" y="256" width="144" height="82" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.8"/>
+  </g>
+  <text x="662" y="280" text-anchor="middle" class="node-title" fill="#5b21b6">全局工作空间执行</text>
+  <text x="662" y="297" text-anchor="middle" class="node-sub">广播 · 规划 · 行动</text>
+  <rect x="604" y="308" width="116" height="20" rx="5" fill="#f3e8ff"/>
+  <text x="662" y="322" text-anchor="middle" class="mono" fill="#6d28d9">message_user / tools</text>
 
-  <rect x="486" y="556" width="578" height="50" rx="10" fill="#0f172a" stroke="#7c3aed" stroke-width="1"/>
-  <text x="500" y="576" class="font" font-size="12.5" font-weight="700" fill="#ddd6fe">4. Sleep 记忆巩固（consolidation_pressure ≥ 1.0 时由 <tspan class="mono" fill="#38bdf8">fast_model</tspan> 提炼）</text>
-  <text x="500" y="594" class="font" font-size="11.5" fill="#cbd5e1">沉淀情景记忆 + 向量嵌入，更新来源受护的观点与用户画像（绝不清空近期 dialogue 窗口）</text>
+  <!-- 记忆巩固 -->
+  <g filter="url(#cardShadow)">
+    <rect x="590" y="354" width="144" height="58" rx="9" fill="#ffffff" stroke="#8b5cf6" stroke-width="1.4"/>
+  </g>
+  <text x="662" y="378" text-anchor="middle" class="node-title">异步记忆巩固</text>
+  <text x="662" y="396" text-anchor="middle" class="node-sub">提炼情景与语义观点</text>
 
-  <!-- Arrows down to Daemon -->
-  <line x1="230" y1="622" x2="230" y2="656" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowBlue)" marker-start="url(#arrowCyan)"/>
-  <line x1="740" y1="622" x2="740" y2="656" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowBlue)" marker-start="url(#arrowEmerald)"/>
-  <text x="242" y="644" class="mono" font-size="11" fill="#93c5fd">POST /api/chat (SSE 流式对话)</text>
-  <text x="752" y="644" class="mono" font-size="11" fill="#93c5fd">GET /api/events (SSE) · /api/state · /api/control/*</text>
+  <line x1="392" y1="334" x2="416" y2="334" stroke="#7c3aed" stroke-width="1.6" marker-end="url(#arr-violet)"/>
+  <line x1="552" y1="286" x2="588" y2="286" stroke="#7c3aed" stroke-width="1.6" marker-end="url(#arr-violet)"/>
+  <line x1="662" y1="338" x2="662" y2="352" stroke="#7c3aed" stroke-width="1.5" marker-end="url(#arr-violet)"/>
 
-  <!-- BOTTOM BAND: Daemon & CLI -->
-  <rect x="36" y="662" width="1048" height="72" rx="14" fill="url(#daemonGrad)" stroke="#3b82f6" stroke-width="1.5"/>
-  <rect x="56" y="676" width="440" height="44" rx="9" fill="#0f172a" stroke="#2563eb" stroke-width="1"/>
-  <text x="72" y="696" class="mono" font-size="12.5" font-weight="700" fill="#93c5fd">gwa daemon  （FastAPI + SSE :8765）</text>
-  <text x="72" y="712" class="font" font-size="11" fill="#94a3b8">本地或非 root Docker 24/7 常驻运行 · 离线缓存主动搭话消息</text>
+  <!-- ==================== 中下：潜意识思维链隔离带 ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="246" y="484" width="504" height="40" rx="9" fill="#fef2f2" stroke="#f87171" stroke-width="1.4"/>
+  </g>
+  <text x="264" y="508" class="chip" fill="#b91c1c">潜意识思维链隔离</text>
+  <rect x="434" y="493" width="142" height="22" rx="5" fill="#ffffff" stroke="#fca5a5" stroke-width="1"/>
+  <text x="505" y="508" text-anchor="middle" class="mono" fill="#991b1b">ThinkStreamSplitter</text>
+  <line x1="576" y1="504" x2="606" y2="504" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="3 2" marker-end="url(#arr-red)"/>
+  <rect x="610" y="493" width="126" height="22" rx="5" fill="#fee2e2" stroke="#f87171" stroke-width="1"/>
+  <text x="673" y="508" text-anchor="middle" class="mono" fill="#991b1b">仅落盘 traces.jsonl</text>
 
-  <line x1="496" y1="698" x2="554" y2="698" stroke="#60a5fa" stroke-width="2" marker-end="url(#arrowBlue)" marker-start="url(#arrowBlue)"/>
+  <!-- 系统 2 -> 思维链隔离 -->
+  <line x1="505" y1="426" x2="505" y2="482" stroke="#dc2626" stroke-width="1.4" stroke-dasharray="3 3" marker-end="url(#arr-red)"/>
+  <rect x="458" y="454" width="94" height="16" rx="4" fill="#ffffff"/>
+  <text x="505" y="466" text-anchor="middle" class="edge-red">原始思维链剥离</text>
 
-  <rect x="560" y="676" width="504" height="44" rx="9" fill="#0f172a" stroke="#2563eb" stroke-width="1"/>
-  <text x="576" y="696" class="mono" font-size="12.5" font-weight="700" fill="#93c5fd">gwa chat / gwa run  （异步交互观测终端）</text>
-  <text x="576" y="712" class="font" font-size="11" fill="#94a3b8">实时主动推送 · /watch · /thinking · /state · /files · /tick · /pause</text>
+  <!-- ==================== 右栏：四层隔离记忆 ==================== -->
+  <rect x="818" y="68" width="274" height="456" rx="12" fill="#f8fafc" stroke="#475569" stroke-width="1.5" stroke-dasharray="5 3"/>
+  <text x="834" y="88" class="zone-label" fill="#334155">四层隔离记忆（SQLite WAL）</text>
+
+  <!-- 第一层：物理分流日志 -->
+  <g filter="url(#cardShadow)">
+    <rect x="834" y="102" width="242" height="122" rx="9" fill="#ffffff" stroke="#64748b" stroke-width="1.4"/>
+  </g>
+  <text x="848" y="122" class="node-title">L1 · 物理分流原始记录</text>
+  <text x="848" y="137" class="node-sub">全局单调递增 seq_id</text>
+
+  <rect x="848" y="148" width="214" height="20" rx="5" fill="#dbeafe"/>
+  <text x="858" y="162" class="mono" fill="#1e40af">dialogue</text>
+  <text x="1052" y="162" text-anchor="end" class="node-sub">用户 / 主动消息</text>
+
+  <rect x="848" y="172" width="214" height="20" rx="5" fill="#ede9fe"/>
+  <text x="858" y="186" class="mono" fill="#5b21b6">inner_stream</text>
+  <text x="1052" y="186" text-anchor="end" class="node-sub">决策 / 内部反思</text>
+
+  <rect x="848" y="196" width="214" height="20" rx="5" fill="#d1fae5"/>
+  <text x="858" y="210" class="mono" fill="#065f46">action_log</text>
+  <text x="1052" y="210" text-anchor="end" class="node-sub">工具调用 / 观测</text>
+
+  <!-- 第二层：人格与工作状态 -->
+  <g filter="url(#cardShadow)">
+    <rect x="834" y="238" width="242" height="80" rx="9" fill="#ffffff" stroke="#64748b" stroke-width="1.4"/>
+  </g>
+  <text x="848" y="259" class="node-title">L2 · 人格与工作状态</text>
+  <rect x="848" y="271" width="66" height="22" rx="5" fill="#f1f5f9"/>
+  <text x="881" y="286" text-anchor="middle" class="mono" fill="#334155">SELF.md</text>
+  <rect x="921" y="271" width="74" height="22" rx="5" fill="#f1f5f9"/>
+  <text x="958" y="286" text-anchor="middle" class="mono" fill="#334155">threads</text>
+  <rect x="1002" y="271" width="60" height="22" rx="5" fill="#f1f5f9"/>
+  <text x="1032" y="286" text-anchor="middle" class="mono" fill="#334155">drives</text>
+  <text x="848" y="309" class="node-sub">P_Self 人设 · 活跃线索</text>
+
+  <!-- 来源溯源守卫 -->
+  <rect x="834" y="330" width="242" height="36" rx="8" fill="#fff1f2" stroke="#e11d48" stroke-width="1.4"/>
+  <text x="955" y="346" text-anchor="middle" class="chip" fill="#be123c">来源溯源守卫（防自我洗脑）</text>
+  <text x="955" y="360" text-anchor="middle" class="edge-red">self_inferred 不可覆写 user_stated</text>
+
+  <!-- 第三层：长期记忆 -->
+  <g filter="url(#cardShadow)">
+    <rect x="834" y="378" width="242" height="132" rx="9" fill="#ffffff" stroke="#64748b" stroke-width="1.4"/>
+  </g>
+  <text x="848" y="399" class="node-title">L3 · 长期结构化记忆</text>
+  <text x="848" y="414" class="node-sub">CJK FTS5 + 向量混合检索</text>
+
+  <rect x="848" y="425" width="214" height="22" rx="5" fill="#f1f5f9"/>
+  <text x="858" y="440" class="mono" fill="#0f172a">episodes</text>
+  <text x="1052" y="440" text-anchor="end" class="node-sub">情景记忆</text>
+
+  <rect x="848" y="451" width="214" height="22" rx="5" fill="#f1f5f9"/>
+  <text x="858" y="466" class="mono" fill="#0f172a">beliefs</text>
+  <text x="1052" y="466" text-anchor="end" class="node-sub">核实观点</text>
+
+  <rect x="848" y="477" width="214" height="22" rx="5" fill="#fef3c7"/>
+  <text x="858" y="492" class="mono" fill="#92400e">user_model</text>
+  <text x="1052" y="492" text-anchor="end" class="node-sub">用户事实（溯源锁）</text>
+
+  <!-- ==================== 无穿盒跨模块连线 ==================== -->
+
+  <!-- 1. 用户 -> 系统 1 -->
+  <line x1="202" y1="120" x2="260" y2="120" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <text x="228" y="113" text-anchor="middle" class="edge-label" fill="#1d4ed8">输入</text>
+
+  <!-- 2. 系统 1 -> 用户（流式回复） -->
+  <path d="M 670 100 L 670 53 L 115 53 L 115 70" fill="none" stroke="#2563eb" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <rect x="366" y="44" width="92" height="16" rx="4" fill="#ffffff"/>
+  <text x="412" y="56" text-anchor="middle" class="edge-label" fill="#1d4ed8">流式实时回复</text>
+
+  <!-- 3. 系统 1 -> 系统 2 Epoch 抢占 -->
+  <line x1="485" y1="158" x2="485" y2="222" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arr-red)"/>
+  <rect x="422" y="182" width="126" height="17" rx="4" fill="#ffffff"/>
+  <text x="485" y="194" text-anchor="middle" class="edge-red">epoch++ 抢占中断</text>
+
+  <!-- 4. 系统 2 -> 用户（主动发话） -->
+  <path d="M 662 256 L 662 207 L 142 207 L 142 170" fill="none" stroke="#7c3aed" stroke-width="1.7" marker-end="url(#arr-violet)"/>
+  <rect x="278" y="198" width="106" height="17" rx="4" fill="#ffffff"/>
+  <text x="331" y="210" text-anchor="middle" class="edge-label" fill="#6d28d9">主动打开话匣子</text>
+
+  <!-- 5. 沙箱 <-> 系统 1 实时对话执行 -->
+  <path d="M 202 288 L 222 288 L 222 184 L 408 184 L 408 144 L 430 144" fill="none" stroke="#059669" stroke-width="1.5" marker-start="url(#arr-teal)" marker-end="url(#arr-teal)"/>
+
+  <!-- 6. 沙箱 <-> 系统 2 全局工作空间执行（底部独立走线，零穿盒） -->
+  <path d="M 202 362 L 222 362 L 222 444 L 572 444 L 572 318 L 588 318" fill="none" stroke="#059669" stroke-width="1.7" marker-start="url(#arr-teal)" marker-end="url(#arr-teal)"/>
+  <rect x="312" y="435" width="128" height="18" rx="4" fill="#ffffff"/>
+  <text x="376" y="448" text-anchor="middle" class="edge-label" fill="#047857">沙箱工具调用与观测</text>
+
+  <!-- 7. 系统 1 <-> 记忆 L1 -->
+  <line x1="734" y1="129" x2="832" y2="129" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" marker-start="url(#arr-slate)" marker-end="url(#arr-slate)"/>
+  <rect x="756" y="112" width="56" height="14" rx="3" fill="#ffffff"/>
+  <text x="784" y="123" text-anchor="middle" class="edge-label">召回/记录</text>
+
+  <!-- 8. 系统 2 <-> 记忆 L1/L2 -->
+  <line x1="734" y1="286" x2="832" y2="286" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" marker-start="url(#arr-slate)" marker-end="url(#arr-slate)"/>
+  <rect x="756" y="269" width="56" height="14" rx="3" fill="#ffffff"/>
+  <text x="784" y="280" text-anchor="middle" class="edge-label">读写状态</text>
+
+  <!-- 9. 记忆巩固 -> 长期记忆 -->
+  <path d="M 734 383 L 784 383 L 784 440 L 832 440" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-violet)"/>
+  <rect x="756" y="366" width="56" height="14" rx="3" fill="#ffffff"/>
+  <text x="784" y="377" text-anchor="middle" class="edge-label" fill="#6d28d9">提炼沉淀</text>
+
+  <!-- ==================== 底部图例 ==================== -->
+  <line x1="28" y1="544" x2="1092" y2="544" stroke="#e2e8f0" stroke-width="1"/>
+
+  <rect x="28" y="562" width="14" height="14" rx="3" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.4"/>
+  <text x="48" y="573" class="legend">系统 1（快速响应）</text>
+
+  <rect x="176" y="562" width="14" height="14" rx="3" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.4"/>
+  <text x="196" y="573" class="legend">系统 2（自主全局工作空间）</text>
+
+  <rect x="364" y="562" width="14" height="14" rx="3" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.4"/>
+  <text x="384" y="573" class="legend">稳态驱力与门控</text>
+
+  <rect x="502" y="562" width="14" height="14" rx="3" fill="#ecfdf5" stroke="#10b981" stroke-width="1.4"/>
+  <text x="522" y="573" class="legend">真实沙箱</text>
+
+  <rect x="604" y="562" width="14" height="14" rx="3" fill="#fef2f2" stroke="#e11d48" stroke-width="1.4"/>
+  <text x="624" y="573" class="legend">思维链与溯源隔离</text>
+
+  <line x1="766" y1="569" x2="794" y2="569" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <text x="802" y="573" class="legend">控制/消息流</text>
+
+  <line x1="888" y1="569" x2="916" y2="569" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-slate)"/>
+  <text x="924" y="573" class="legend">记忆读写</text>
+
+  <line x1="992" y1="569" x2="1020" y2="569" stroke="#dc2626" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-red)"/>
+  <text x="1028" y="573" class="legend">抢占/隔离</text>
+
+  <text x="28" y="601" class="fig-sub">图 1：GWA v2 将低延迟对话（系统 1）与驱力调节的后台自主探索（系统 2）解耦，并通过物理分流存储、来源溯源锁与思维链隔离避免自我洗脑。</text>
 </svg>
