@@ -1,0 +1,15 @@
+{
+  "id": "default-light",
+  "name": "Clean Paper Light",
+  "version": "1.0.0",
+  "mode": "light",
+  "tokens": {
+    "bubble_bg": "#ffffff",
+    "bubble_fg": "#1e293b",
+    "bubble_border": "rgba(15, 23, 42, 0.08)",
+    "bubble_radius": "18px",
+    "accent": "#2563eb",
+    "font_family": "system-ui, -apple-system, sans-serif"
+  },
+  "stylesheet": "theme.css"
+}

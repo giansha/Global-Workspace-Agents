@@ -1,0 +1,14 @@
+{
+  "id": "default-orb",
+  "name": "Default Orb",
+  "version": "1.0.0",
+  "author": "gwa",
+  "default_size": {
+    "width": 140,
+    "height": 140
+  },
+  "anchor": "bottom-right",
+  "states": {
+    "idle": ["animations/idle.svg"]
+  }
+}

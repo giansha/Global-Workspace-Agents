@@ -1,0 +1,47 @@
+:root {
+  --gwa-bubble-bg: #0f172a;
+  --gwa-bubble-fg: #f1f5f9;
+  --gwa-bubble-border: rgba(148, 163, 184, 0.18);
+  --gwa-bubble-radius: 18px;
+  --gwa-accent: #60a5fa;
+  --gwa-font-family: system-ui, -apple-system, sans-serif;
+
+  --gwa-muted-fg: #94a3b8;
+  --gwa-surface-alt: #1e293b;
+  --gwa-bubble-shadow: 0 14px 36px rgba(2, 6, 23, 0.55), 0 2px 8px rgba(2, 6, 23, 0.35);
+  --gwa-accent-soft: rgba(96, 165, 250, 0.16);
+  --gwa-danger: #f87171;
+  --gwa-warning: #fbbf24;
+  --gwa-success: #4ade80;
+}
+
+.gwa-bubble {
+  background: var(--gwa-bubble-bg);
+  color: var(--gwa-bubble-fg);
+  border: 1px solid var(--gwa-bubble-border);
+  border-radius: var(--gwa-bubble-radius);
+  box-shadow: var(--gwa-bubble-shadow);
+  font-family: var(--gwa-font-family);
+}
+
+.gwa-bubble-header {
+  color: var(--gwa-muted-fg);
+  border-bottom: 1px solid var(--gwa-bubble-border);
+}
+
+.gwa-bubble-accent {
+  color: var(--gwa-accent);
+}
+
+.gwa-bubble-btn-primary {
+  background: var(--gwa-accent);
+  color: #0f172a;
+  border-radius: calc(var(--gwa-bubble-radius) - 6px);
+}
+
+.gwa-bubble-input {
+  background: var(--gwa-surface-alt);
+  color: var(--gwa-bubble-fg);
+  border: 1px solid var(--gwa-bubble-border);
+  border-radius: calc(var(--gwa-bubble-radius) - 6px);
+}

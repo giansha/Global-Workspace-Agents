@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140" width="140" height="140" role="img" aria-label="GWA default orb">
+  <defs>
+    <radialGradient id="gwa-orb-core" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#e0f2fe" />
+      <stop offset="45%" stop-color="#60a5fa" />
+      <stop offset="85%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#1d4ed8" />
+    </radialGradient>
+    <radialGradient id="gwa-orb-halo" cx="50%" cy="50%" r="50%">
+      <stop offset="60%" stop-color="#60a5fa" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#60a5fa" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="gwa-orb-spec" cx="35%" cy="30%" r="55%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.85" />
+      <stop offset="65%" stop-color="#ffffff" stop-opacity="0.1" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+    <style>
+      @keyframes gwa-breathe {
+        0%, 100% { transform: scale(0.96); }
+        50% { transform: scale(1.04); }
+      }
+      @keyframes gwa-halo-pulse {
+        0%, 100% { opacity: 0.55; transform: scale(0.95); }
+        50% { opacity: 0.9; transform: scale(1.06); }
+      }
+      @keyframes gwa-blink {
+        0%, 44%, 48%, 100% { transform: scaleY(1); }
+        46% { transform: scaleY(0.15); }
+      }
+      .orb-body {
+        transform-origin: 70px 70px;
+        animation: gwa-breathe 4.2s ease-in-out infinite;
+      }
+      .orb-halo {
+        transform-origin: 70px 70px;
+        animation: gwa-halo-pulse 4.2s ease-in-out infinite;
+      }
+      .orb-eyes {
+        transform-origin: 70px 68px;
+        animation: gwa-blink 5.5s ease-in-out infinite;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .orb-body, .orb-halo, .orb-eyes { animation: none; }
+      }
+    </style>
+  </defs>
+
+  <circle class="orb-halo" cx="70" cy="70" r="62" fill="url(#gwa-orb-halo)" />
+
+  <g class="orb-body">
+    <circle cx="70" cy="70" r="42" fill="url(#gwa-orb-core)" />
+    <ellipse cx="56" cy="52" rx="18" ry="11" transform="rotate(-24 56 52)" fill="url(#gwa-orb-spec)" />
+    <g class="orb-eyes" fill="#ffffff" fill-opacity="0.92">
+      <circle cx="58" cy="68" r="3.6" />
+      <circle cx="82" cy="68" r="3.6" />
+    </g>
+  </g>
+</svg>

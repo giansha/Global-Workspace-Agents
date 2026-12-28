@@ -1,0 +1,15 @@
+{
+  "id": "default-dark",
+  "name": "Slate Night Dark",
+  "version": "1.0.0",
+  "mode": "dark",
+  "tokens": {
+    "bubble_bg": "#0f172a",
+    "bubble_fg": "#f1f5f9",
+    "bubble_border": "rgba(148, 163, 184, 0.18)",
+    "bubble_radius": "18px",
+    "accent": "#60a5fa",
+    "font_family": "system-ui, -apple-system, sans-serif"
+  },
+  "stylesheet": "theme.css"
+}
