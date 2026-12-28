@@ -170,8 +170,13 @@ class DriveEngine:
         drives: DriveState,
         has_grounded_discovery: bool,
         now: datetime | None = None,
+        *,
+        sleeping: bool = False,
     ) -> ProactiveGateStatus:
         """Evaluate all code-level guardrails required to expose ``message_user``."""
+        if sleeping:
+            return ProactiveGateStatus(False, "sleeping")
+
         raw_now = now if now is not None else datetime.now().astimezone()
         if raw_now.tzinfo is None:
             raw_now = raw_now.replace(tzinfo=timezone.utc)

@@ -12,8 +12,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
+from gwa import __version__
+from gwa.assets.manager import AssetManager, UIConfig
 from gwa.bootstrap import bootstrap_agent_home, get_cold_start_pack
 from gwa.cognition.consolidation import MemoryConsolidator
 from gwa.cognition.context import build_system1_messages, build_system2_snapshot
@@ -21,11 +23,16 @@ from gwa.cognition.drives import DriveEngine, ProactiveGateStatus
 from gwa.cognition.impulses import Impulse, ImpulseCompetition
 from gwa.config import GWAConfig
 from gwa.llm.client import LLMClient, LLMResponse, ToolCallRequest, TraceLogger
+from gwa.mcp.manager import MCPManager, MCPServerStatus
+from gwa.media.store import MediaStore
+from gwa.media.voice import STTProvider, TTSProvider, build_voice_providers
+from gwa.permissions.policy import PermissionEngine
+from gwa.skills.manager import SkillManager, build_skill_tools
 from gwa.storage.db import StateStore
-from gwa.storage.models import DialogueEntry, Episode
+from gwa.storage.models import DialogueEntry, Episode, PermissionApproval
 from gwa.storage.vector import MemoryRetriever
 from gwa.tools.cognitive import build_cognitive_tools
-from gwa.tools.registry import ToolRegistry, ToolResult
+from gwa.tools.registry import ToolContext, ToolRegistry, ToolResult
 from gwa.tools.sandbox import build_sandbox_tools
 from gwa.tools.web import build_web_tools
 
@@ -35,6 +42,12 @@ _SUBSCRIBER_QUEUE_MAXSIZE = 256
 _PROACTIVE_TOOL_NAME = "message_user"
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _LATIN_RE = re.compile(r"[A-Za-z]")
+_SECRET_CONFIG_FIELDS = (
+    "api_key",
+    "tavily_api_key",
+    "voice_stt_api_key",
+    "voice_tts_api_key",
+)
 
 
 def _utc_now() -> datetime:
@@ -78,6 +91,17 @@ async def _invoke_token_callback(
     if cb is None or not token:
         return
     outcome = cb(token)
+    if inspect.isawaitable(outcome):
+        await outcome
+
+
+async def _invoke_event_callback(
+    cb: Callable[[dict[str, Any]], Awaitable[None] | None] | None,
+    payload: dict[str, Any],
+) -> None:
+    if cb is None:
+        return
+    outcome = cb(payload)
     if inspect.isawaitable(outcome):
         await outcome
 
@@ -212,7 +236,34 @@ class CognitiveEngine:
         for spec in build_cognitive_tools(self.store, on_proactive_message=self._on_proactive_message):
             self.registry.register(spec)
 
+        self.skill_manager = SkillManager(self.agent_home / "skills")
+        for spec in build_skill_tools(self.skill_manager):
+            self.registry.register(spec)
+
+        self.asset_manager = AssetManager(self.agent_home, self.store, config)
+        self.media_store = MediaStore(self.agent_home / "media")
+        self.stt_provider: STTProvider
+        self.tts_provider: TTSProvider
+        self.stt_provider, self.tts_provider = build_voice_providers(config)
+
+        self.permission_engine = PermissionEngine(
+            permissions_path=self.agent_home / "permissions.toml",
+            store=self.store,
+            workspace_dir=self.workspace_dir,
+            approval_timeout_sec=config.approval_timeout_sec,
+            on_approval_requested=self._on_approval_requested,
+        )
+        self.registry.set_permission_engine(self.permission_engine)
+
+        self.mcp_manager = MCPManager(
+            self.agent_home / "mcp.json",
+            self.registry,
+            max_output_bytes=config.mcp_max_output_bytes,
+            on_status_change=self._on_mcp_status_change,
+        )
+
         self.interaction_epoch: int = 0
+        self._pet_state: str = "sleeping" if self.asset_manager.get_ui_config().sleeping else "idle"
         self._workspace_lock = asyncio.Lock()
         self._s2_lock = asyncio.Lock()
         self._subscribers: set[asyncio.Queue[EngineEvent]] = set()
@@ -220,6 +271,103 @@ class CognitiveEngine:
         metered_llm = _MeteredLLM(self.llm, self.store)
         self._impulses = ImpulseCompetition(metered_llm)  # type: ignore[arg-type]
         self._consolidator = MemoryConsolidator(metered_llm, self.store)  # type: ignore[arg-type]
+
+    # ------------------------------------------------------------------
+    # Lifecycle & companion UI controls
+    # ------------------------------------------------------------------
+
+    @property
+    def is_sleeping(self) -> bool:
+        """Return whether companion sleep mode is currently persisted as enabled."""
+        return self.asset_manager.get_ui_config().sleeping
+
+    @property
+    def pet_state(self) -> str:
+        """Return the last emitted normalized companion pet state."""
+        return self._pet_state
+
+    async def startup(self) -> None:
+        """Expire stale approvals, connect enabled MCP servers, and emit initial pet state."""
+        self.store.expire_stale_approvals()
+        await self.mcp_manager.startup()
+        self._sync_resting_pet_state("startup")
+
+    async def shutdown(self) -> None:
+        """Gracefully terminate connected MCP server subprocesses and sessions."""
+        await self.mcp_manager.shutdown()
+
+    def set_sleeping(self, sleeping: bool) -> UIConfig:
+        """Persist companion sleep mode (orthogonal to scheduler.paused) and broadcast updates."""
+        ui = self.asset_manager.update_ui_config(sleeping=sleeping)
+        self._emit("ui_config_updated", ui.to_dict())
+        if sleeping:
+            self._emit_pet_state("sleeping", "user")
+        else:
+            self._sync_resting_pet_state("wake")
+        return ui
+
+    def set_muted(self, muted: bool) -> UIConfig:
+        """Persist companion voice mute state and broadcast ui_config_updated."""
+        ui = self.asset_manager.update_ui_config(muted=muted)
+        self._emit("ui_config_updated", ui.to_dict())
+        return ui
+
+    def update_ui_config(
+        self,
+        *,
+        active_pet: str | None = None,
+        active_theme: str | None = None,
+        muted: bool | None = None,
+        sleeping: bool | None = None,
+    ) -> UIConfig:
+        """Persist runtime UI configuration changes and broadcast live SSE updates."""
+        ui = self.asset_manager.update_ui_config(
+            active_pet=active_pet,
+            active_theme=active_theme,
+            muted=muted,
+            sleeping=sleeping,
+        )
+        self._emit("ui_config_updated", ui.to_dict())
+        if sleeping is not None:
+            if sleeping:
+                self._emit_pet_state("sleeping", "ui_config")
+            else:
+                self._sync_resting_pet_state("ui_config")
+        return ui
+
+    def _emit_pet_state(self, state: str, detail: str = "") -> None:
+        self._pet_state = state
+        self._emit("pet_state", {"state": state, "detail": detail})
+
+    def _sync_resting_pet_state(self, detail: str = "") -> None:
+        if self.is_sleeping:
+            self._emit_pet_state("sleeping", detail)
+        elif self.store.list_approvals(status="pending", limit=1):
+            self._emit_pet_state("approval", detail)
+        else:
+            self._emit_pet_state("idle", detail)
+
+    def _on_approval_requested(self, approval: PermissionApproval) -> None:
+        try:
+            args = json.loads(approval.args_json or "{}")
+        except json.JSONDecodeError:
+            args = {}
+        self._emit(
+            "permission_requested",
+            {
+                "id": approval.id,
+                "channel": approval.channel,
+                "tool_name": approval.tool_name,
+                "args": args,
+                "reason": approval.reason,
+                "created_at": approval.created_at,
+            },
+        )
+        if not self.is_sleeping:
+            self._emit_pet_state("approval", approval.tool_name)
+
+    def _on_mcp_status_change(self, status: MCPServerStatus) -> None:
+        self._emit("mcp_status", status.to_dict())
 
     # ------------------------------------------------------------------
     # Event subscription & broadcast
@@ -244,7 +392,32 @@ class CognitiveEngine:
                 pass
 
     async def _on_proactive_message(self, entry: DialogueEntry) -> None:
-        self._emit("proactive_message", asdict(entry))
+        payload = asdict(entry)
+        ui = self.asset_manager.get_ui_config()
+        if (
+            self.config.voice_auto_speak_proactive
+            and not ui.muted
+            and not ui.sleeping
+            and entry.content.strip()
+        ):
+            try:
+                audio = await self.tts_provider.synthesize(
+                    entry.content,
+                    voice=self.config.voice_tts_voice or None,
+                    output_format="mp3",
+                )
+                meta = self.media_store.save_bytes(audio.data, audio.mime_type)
+                entry = self.store.append_dialogue_attachment(entry.id, meta)
+                payload = asdict(entry)
+                payload["audio_url"] = f"/api/media/{meta['id']}"
+            except Exception as exc:
+                self.trace_logger.write(
+                    "voice_error",
+                    {"channel": "autonomous", "dialogue_id": entry.id, "error": str(exc)},
+                )
+        self._emit("proactive_message", payload)
+        if not ui.sleeping:
+            self._emit_pet_state("proactive", f"dialogue:{entry.id}")
 
     # ------------------------------------------------------------------
     # Shared helpers
@@ -323,6 +496,24 @@ class CognitiveEngine:
                     return files
         return files
 
+    async def _call_registry_execute(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        ctx: ToolContext,
+    ) -> ToolResult:
+        execute_fn = self.registry.execute
+        try:
+            sig = inspect.signature(execute_fn)
+        except (TypeError, ValueError):
+            return await execute_fn(name, arguments, ctx=ctx)
+        params = sig.parameters
+        if "ctx" in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        ):
+            return await execute_fn(name, arguments, ctx=ctx)
+        return await execute_fn(name, arguments)
+
     async def _execute_and_log_tool(
         self,
         *,
@@ -369,17 +560,22 @@ class CognitiveEngine:
             },
         )
 
-        if self.registry.is_workspace_mutating(tc.name):
-            async with self._workspace_lock:
-                result = await self.registry.execute(tc.name, tc.arguments)
-        else:
-            result = await self.registry.execute(tc.name, tc.arguments)
-
-        duration_ms = int((time.monotonic() - t0) * 1000)
-        args_json = json.dumps(tc.arguments, ensure_ascii=False)
         thread_id = tc.arguments.get("thread_id") if isinstance(tc.arguments, dict) else None
         if not isinstance(thread_id, str):
             thread_id = None
+        ctx_channel: Literal["chat", "autonomous"] = (
+            "chat" if channel == "chat" else "autonomous"
+        )
+        ctx = ToolContext(channel=ctx_channel, thread_id=thread_id)
+
+        if self.registry.is_workspace_mutating(tc.name):
+            async with self._workspace_lock:
+                result = await self._call_registry_execute(tc.name, tc.arguments, ctx)
+        else:
+            result = await self._call_registry_execute(tc.name, tc.arguments, ctx)
+
+        duration_ms = int((time.monotonic() - t0) * 1000)
+        args_json = json.dumps(tc.arguments, ensure_ascii=False)
 
         self.store.append_action(
             channel=channel,
@@ -421,15 +617,38 @@ class CognitiveEngine:
         self,
         content: str,
         on_token: Callable[[str], Awaitable[None] | None] | None = None,
+        *,
+        attachment_ids: list[str] | None = None,
+        speak: bool = False,
+        on_audio_ready: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
+        on_voice_error: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None,
     ) -> DialogueEntry:
         """Process a user message on the fast System 1 path without waiting on System 2."""
         self.interaction_epoch += 1
+        if self.is_sleeping:
+            self.set_sleeping(False)
+
         now = _utc_now()
         self.drives.on_user_message(self.store, now=now)
-        self.store.append_dialogue("user", "user_input", content, delivered=True)
 
+        user_attachments: list[dict[str, Any]] = []
+        for media_id in attachment_ids or []:
+            meta = self.media_store.get_metadata(media_id)
+            if meta is not None:
+                user_attachments.append(meta)
+
+        self.store.append_dialogue(
+            "user",
+            "user_input",
+            content,
+            delivered=True,
+            attachments=user_attachments,
+        )
+
+        self._emit_pet_state("thinking", "system1")
         language = self._active_language(content)
         recalled = await self._recall_episodes(content, top_k=5)
+        skill_catalog = self.skill_manager.format_catalog()
         messages = build_system1_messages(
             self_md=self._read_self_md(),
             store=self.store,
@@ -437,13 +656,22 @@ class CognitiveEngine:
             language=language,
             now=now,
             dialogue_limit=self.config.dialogue_window_messages,
+            skill_catalog=skill_catalog,
+            media_store=self.media_store,
+            vision_enabled=self.config.vision_enabled,
+            max_vision_images=self.config.max_vision_images_in_context,
         )
 
         # System 1 NEVER exposes message_user (replies go directly into dialogue).
         s1_tools = self.registry.openai_schemas(self._allowed_tool_names(include_proactive=False))
         final_content = ""
+        emitted_talking = False
 
         async def _on_content(tok: str) -> None:
+            nonlocal emitted_talking
+            if tok and not emitted_talking:
+                emitted_talking = True
+                self._emit_pet_state("talking", "system1")
             await _invoke_token_callback(on_token, tok)
 
         s1_tool_summaries: list[str] = []
@@ -530,6 +758,10 @@ class CognitiveEngine:
                     language=language,
                     now=now,
                     dialogue_limit=self.config.dialogue_window_messages,
+                    skill_catalog=skill_catalog,
+                    media_store=self.media_store,
+                    vision_enabled=self.config.vision_enabled,
+                    max_vision_images=self.config.max_vision_images_in_context,
                 )
                 tool_digest = "\n---\n".join(s1_tool_summaries[-5:]) or "(none)"
                 base_messages[0]["content"] += (
@@ -556,6 +788,36 @@ class CognitiveEngine:
             final_content,
             delivered=True,
         )
+
+        # Synthesize TTS strictly BEFORE returning so callers emit audio_ready/voice_error before terminal done.
+        if speak and final_content.strip():
+            if not emitted_talking:
+                emitted_talking = True
+                self._emit_pet_state("talking", "tts")
+            try:
+                audio = await self.tts_provider.synthesize(
+                    final_content,
+                    voice=self.config.voice_tts_voice or None,
+                    output_format="mp3",
+                )
+                audio_meta = self.media_store.save_bytes(audio.data, audio.mime_type)
+                reply = self.store.append_dialogue_attachment(reply.id, audio_meta)
+                await _invoke_event_callback(
+                    on_audio_ready,
+                    {
+                        "audio_url": f"/api/media/{audio_meta['id']}",
+                        "attachment_id": audio_meta["id"],
+                        "mime_type": audio_meta["mime_type"],
+                    },
+                )
+            except Exception as exc:
+                self.trace_logger.write(
+                    "voice_error",
+                    {"channel": "chat", "dialogue_id": reply.id, "error": str(exc)},
+                )
+                await _invoke_event_callback(on_voice_error, {"error": str(exc)})
+
+        self._sync_resting_pet_state("system1_done")
         return reply
 
     # ------------------------------------------------------------------
@@ -602,6 +864,7 @@ class CognitiveEngine:
                 drives,
                 has_grounded_discovery=has_grounded,
                 now=now,
+                sleeping=self.is_sleeping,
             )
 
             # Run Sleep consolidation when pressure is full, unless an urgent proactive
@@ -640,8 +903,11 @@ class CognitiveEngine:
                 drives=drives,
                 language=language,
                 now=now,
+                skill_catalog=self.skill_manager.format_catalog(),
             )
 
+            if not self.is_sleeping:
+                self._emit_pet_state("thinking", "system2")
             impulses = await self._impulses.gather(workspace_snapshot, drives, gate, language)
             for imp in impulses:
                 self._emit("impulse", asdict(imp))
@@ -755,6 +1021,8 @@ class CognitiveEngine:
                         interrupted = True
                         break
                     else:
+                        if not self.is_sleeping:
+                            self._emit_pet_state("exploring", tc.name)
                         result = await self._execute_and_log_tool(channel="autonomous", tc=tc)
                         took_action = True
                         executed_summaries.append(result.summary)
@@ -812,6 +1080,9 @@ class CognitiveEngine:
                 drives = self.store.get_drives()
             self._emit("drive_update", asdict(drives))
 
+            if not spoke_to_user:
+                self._sync_resting_pet_state("system2_done")
+
             next_interval = self.drives.compute_next_interval_sec(drives, took_action=took_action)
             return {
                 "status": "interrupted" if interrupted else "completed",
@@ -827,7 +1098,7 @@ class CognitiveEngine:
             }
 
     # ------------------------------------------------------------------
-    # State snapshot
+    # State snapshot & external-agent introspection
     # ------------------------------------------------------------------
 
     def get_state_snapshot(self) -> dict[str, Any]:
@@ -841,4 +1112,54 @@ class CognitiveEngine:
             "hourly_cycles": self.store.get_cycles_last_hour(),
             "interaction_epoch": self.interaction_epoch,
             "workspace_files": self._list_workspace_files(),
+        }
+
+    def get_inspect_snapshot(self) -> dict[str, Any]:
+        """Return a structured harness introspection snapshot with secrets redacted."""
+        redacted_config = self.config.model_dump(mode="json")
+        for field_name in _SECRET_CONFIG_FIELDS:
+            raw_val = redacted_config.get(field_name)
+            redacted_config[field_name] = "***" if raw_val else ""
+
+        skills_payload = [
+            {
+                "name": s.name,
+                "description": s.description,
+                "enabled": s.enabled,
+                "path": str(s.path),
+                "resources": list(s.resources),
+                "tags": list(s.tags),
+                "version": s.version,
+            }
+            for s in self.skill_manager.list_skills(enabled_only=False)
+        ]
+
+        return {
+            "version": __version__,
+            "agent_home": str(self.agent_home),
+            "config": redacted_config,
+            "mcp": {
+                "servers": [s.to_dict() for s in self.mcp_manager.list_statuses()],
+                "tools": [n for n in self.registry.names() if n.startswith("mcp__")],
+            },
+            "skills": skills_payload,
+            "permissions": self.permission_engine.to_dict(),
+            "pending_approvals": [
+                asdict(a) for a in self.store.list_approvals(status="pending")
+            ],
+            "ui": self.asset_manager.get_ui_config().to_dict(),
+            "pets": [p.to_dict() for p in self.asset_manager.list_pets()],
+            "themes": [t.to_dict() for t in self.asset_manager.list_themes()],
+            "voice": {
+                "stt_provider": self.config.voice_stt_provider,
+                "stt_model": self.config.voice_stt_model,
+                "tts_provider": self.config.voice_tts_provider,
+                "tts_model": self.config.voice_tts_model,
+                "tts_voice": self.config.voice_tts_voice,
+                "auto_speak_proactive": self.config.voice_auto_speak_proactive,
+            },
+            "workspace": {
+                "path": str(self.workspace_dir),
+                "files": self._list_workspace_files(),
+            },
         }
