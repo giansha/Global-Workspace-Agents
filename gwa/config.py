@@ -12,6 +12,8 @@ from pydantic import BaseModel, Field
 ThinkingParamStyle = Literal["auto", "none", "enable_thinking", "reasoning_effort"]
 ThinkingMode = Literal["off", "low", "medium"]
 LanguageCode = Literal["zh-CN", "en"]
+VoiceSTTProvider = Literal["disabled", "openai_compat"]
+VoiceTTSProvider = Literal["disabled", "openai_compat", "edge_tts"]
 
 
 class GWAConfig(BaseModel):
@@ -60,10 +62,56 @@ class GWAConfig(BaseModel):
     daemon_host: str = "127.0.0.1"
     daemon_port: int = Field(default=8765, ge=1, le=65535)
 
+    # v2.1 Harness: permissions, MCP, vision, voice, and companion UI defaults
+    approval_timeout_sec: int = Field(default=120, ge=1)
+    mcp_max_output_bytes: int = Field(default=16384, ge=1)
+    vision_enabled: bool = True
+    max_vision_images_in_context: int = Field(default=3, ge=0)
+
+    voice_stt_provider: VoiceSTTProvider = "disabled"
+    voice_stt_base_url: str = ""
+    voice_stt_api_key: str = ""
+    voice_stt_model: str = "whisper-1"
+
+    voice_tts_provider: VoiceTTSProvider = "disabled"
+    voice_tts_base_url: str = ""
+    voice_tts_api_key: str = ""
+    voice_tts_model: str = "tts-1"
+    voice_tts_voice: str = "alloy"
+    voice_auto_speak_proactive: bool = False
+
+    ui_default_pet: str = "default-orb"
+    ui_default_theme: str = "default-light"
+    ui_default_muted: bool = False
+
     @property
     def resolved_fast_model(self) -> str:
         """Return fast_model if configured, otherwise fall back to main_model."""
         return self.fast_model or self.main_model
+
+
+_BOOL_ENV_FIELDS: frozenset[str] = frozenset(
+    {
+        "shell_allow_unsafe",
+        "vision_enabled",
+        "voice_auto_speak_proactive",
+        "ui_default_muted",
+    }
+)
+
+_NESTED_TOML_SECTIONS: tuple[str, ...] = (
+    "permissions",
+    "mcp",
+    "vision",
+    "voice",
+    "ui",
+)
+
+_NESTED_KEY_ALIASES: dict[tuple[str, str], str] = {
+    ("permissions", "approval_timeout_sec"): "approval_timeout_sec",
+    ("mcp", "max_output_bytes"): "mcp_max_output_bytes",
+    ("vision", "max_images_in_context"): "max_vision_images_in_context",
+}
 
 
 def _parse_bool_env(raw: str) -> bool:
@@ -78,13 +126,13 @@ def _parse_bool_env(raw: str) -> bool:
 def _coerce_env_value(field_name: str, raw: str) -> Any:
     if field_name == "agent_home":
         return Path(raw)
-    if field_name == "shell_allow_unsafe":
+    if field_name in _BOOL_ENV_FIELDS:
         return _parse_bool_env(raw)
     return raw
 
 
 def load_config(agent_home: Path | None = None) -> GWAConfig:
-    """Load GWAConfig with precedence: defaults < config.toml < GWA_* env vars.
+    """Load GWAConfig with precedence: defaults < nested tables < flat keys < GWA_* env vars.
 
     When ``agent_home`` is explicitly provided, it takes priority for both
     locating ``config.toml`` and setting ``cfg.agent_home``.
@@ -103,6 +151,15 @@ def load_config(agent_home: Path | None = None) -> GWAConfig:
     if toml_path.is_file():
         with toml_path.open("rb") as f:
             parsed = tomllib.load(f)
+        # First apply canonical nested TOML tables ([permissions], [mcp], [vision], [voice], [ui])
+        for section in _NESTED_TOML_SECTIONS:
+            table = parsed.get(section)
+            if isinstance(table, dict):
+                for subkey, val in table.items():
+                    target = _NESTED_KEY_ALIASES.get((section, subkey), f"{section}_{subkey}")
+                    if target in GWAConfig.model_fields:
+                        values[target] = Path(val) if target == "agent_home" else val
+        # Flat top-level keys override nested table values for backwards compatibility
         for key, val in parsed.items():
             if key in GWAConfig.model_fields:
                 values[key] = Path(val) if key == "agent_home" else val

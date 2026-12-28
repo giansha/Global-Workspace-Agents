@@ -8,7 +8,7 @@ import threading
 import uuid
 from contextlib import contextmanager
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator, Literal
 
@@ -16,10 +16,12 @@ import numpy as np
 
 from gwa.storage.models import (
     VALID_ACTION_CHANNELS,
+    VALID_APPROVAL_STATUSES,
     VALID_DIALOGUE_ORIGINS,
     VALID_DIALOGUE_ROLES,
     VALID_INNER_KINDS,
     VALID_PROVENANCES,
+    VALID_REMEMBER_SCOPES,
     VALID_THREAD_ORIGINS,
     VALID_THREAD_STATUSES,
     ActionEntry,
@@ -29,6 +31,7 @@ from gwa.storage.models import (
     Episode,
     InnerEntry,
     OpenThread,
+    PermissionApproval,
     Provenance,
     UserFact,
 )
@@ -67,6 +70,9 @@ def _escape_like(text: str) -> str:
 
 
 def _row_to_dialogue(row: sqlite3.Row) -> DialogueEntry:
+    raw_attachments = (
+        row["attachments_json"] if "attachments_json" in row.keys() else "[]"
+    )
     return DialogueEntry(
         id=row["id"],
         seq_id=row["seq_id"],
@@ -76,6 +82,22 @@ def _row_to_dialogue(row: sqlite3.Row) -> DialogueEntry:
         delivered=bool(row["delivered"]),
         thread_id=row["thread_id"],
         created_at=row["created_at"],
+        attachments=json.loads(raw_attachments or "[]"),
+    )
+
+
+def _row_to_approval(row: sqlite3.Row) -> PermissionApproval:
+    return PermissionApproval(
+        id=row["id"],
+        channel=row["channel"],
+        tool_name=row["tool_name"],
+        args_json=row["args_json"],
+        reason=row["reason"],
+        status=row["status"],
+        remember_scope=row["remember_scope"],
+        created_at=row["created_at"],
+        resolved_at=row["resolved_at"],
+        resolved_by=row["resolved_by"],
     )
 
 
@@ -176,6 +198,7 @@ CREATE TABLE IF NOT EXISTS dialogue (
     content TEXT NOT NULL,
     delivered INTEGER NOT NULL DEFAULT 1 CHECK(delivered IN (0, 1)),
     thread_id TEXT,
+    attachments_json TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_dialogue_seq ON dialogue(seq_id);
@@ -287,6 +310,20 @@ CREATE TABLE IF NOT EXISTS autonomous_cycles (
     ts_epoch REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_cycles_ts ON autonomous_cycles(ts_epoch);
+
+CREATE TABLE IF NOT EXISTS permission_approvals (
+    id TEXT PRIMARY KEY,
+    channel TEXT NOT NULL CHECK(channel IN ('chat', 'autonomous')),
+    tool_name TEXT NOT NULL,
+    args_json TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'denied', 'expired')),
+    remember_scope TEXT CHECK(remember_scope IS NULL OR remember_scope IN ('once', 'session', 'rule')),
+    created_at TEXT NOT NULL,
+    resolved_at TEXT,
+    resolved_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_approvals_status_created ON permission_approvals(status, created_at);
 """
 
 
@@ -302,6 +339,42 @@ class StateStore:
     def __init__(self, db_path: Path | str) -> None:
         self.db_path = Path(db_path)
         self._write_lock = threading.RLock()
+        if self.db_path.is_file():
+            with self._write_lock, self._connect() as conn:
+                self._apply_migrations(conn)
+
+    def _apply_migrations(self, conn: sqlite3.Connection) -> None:
+        """Apply idempotent additive v2.1 migrations to an existing or new SQLite DB."""
+        cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(dialogue)").fetchall()
+        }
+        if cols and "attachments_json" not in cols:
+            conn.execute(
+                "ALTER TABLE dialogue ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'"
+            )
+        conn.executescript(_SCHEMA_SQL)
+        conn.execute("BEGIN IMMEDIATE;")
+        try:
+            row = conn.execute(
+                "SELECT value FROM meta_kv WHERE key = 'seq_counter'"
+            ).fetchone()
+            if row is None:
+                max_seq = 0
+                for tbl in ("dialogue", "inner_stream", "action_log"):
+                    tbl_max = conn.execute(
+                        f"SELECT COALESCE(MAX(seq_id), 0) FROM {tbl}"
+                    ).fetchone()[0]
+                    if int(tbl_max) > max_seq:
+                        max_seq = int(tbl_max)
+                conn.execute(
+                    "INSERT OR IGNORE INTO meta_kv(key, value) VALUES('seq_counter', ?)",
+                    (str(max_seq),),
+                )
+            conn.execute("COMMIT;")
+        except Exception:
+            conn.execute("ROLLBACK;")
+            raise
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -360,10 +433,10 @@ class StateStore:
         return to_park
 
     def initialize(self, seed_threads: list[dict[str, Any]] | None = None) -> None:
-        """Enable WAL mode, create schema/FTS5 tables, and optionally seed threads once."""
+        """Enable WAL mode, create/migrate schema and FTS5 tables, and optionally seed threads once."""
         with self._write_lock, self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL;")
-            conn.executescript(_SCHEMA_SQL)
+            self._apply_migrations(conn)
 
             conn.execute("BEGIN IMMEDIATE;")
             try:
@@ -429,9 +502,11 @@ class StateStore:
         content: str,
         delivered: bool = True,
         thread_id: str | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> DialogueEntry:
         _validate_choice(role, VALID_DIALOGUE_ROLES, "dialogue role")
         _validate_choice(origin, VALID_DIALOGUE_ORIGINS, "dialogue origin")
+        attachments_json = json.dumps(list(attachments or []))
 
         with self._write_lock, self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE;")
@@ -440,16 +515,58 @@ class StateStore:
                 now = _iso_now()
                 cur = conn.execute(
                     """
-                    INSERT INTO dialogue(seq_id, role, origin, content, delivered, thread_id, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO dialogue(
+                        seq_id, role, origin, content, delivered, thread_id,
+                        attachments_json, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (seq_id, role, origin, content, int(bool(delivered)), thread_id, now),
+                    (
+                        seq_id,
+                        role,
+                        origin,
+                        content,
+                        int(bool(delivered)),
+                        thread_id,
+                        attachments_json,
+                        now,
+                    ),
                 )
                 row = conn.execute(
                     "SELECT * FROM dialogue WHERE id = ?", (cur.lastrowid,)
                 ).fetchone()
                 conn.execute("COMMIT;")
                 return _row_to_dialogue(row)
+            except Exception:
+                conn.execute("ROLLBACK;")
+                raise
+
+    def append_dialogue_attachment(
+        self,
+        dialogue_id: int,
+        attachment: dict[str, Any],
+    ) -> DialogueEntry:
+        """Append a lightweight attachment metadata dict to an existing dialogue row."""
+        with self._write_lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            try:
+                row = conn.execute(
+                    "SELECT * FROM dialogue WHERE id = ?", (dialogue_id,)
+                ).fetchone()
+                if row is None:
+                    raise ValueError(f"Dialogue entry not found: {dialogue_id}")
+                raw = row["attachments_json"] if "attachments_json" in row.keys() else "[]"
+                existing: list[dict[str, Any]] = json.loads(raw or "[]")
+                existing.append(dict(attachment))
+                conn.execute(
+                    "UPDATE dialogue SET attachments_json = ? WHERE id = ?",
+                    (json.dumps(existing), dialogue_id),
+                )
+                updated = conn.execute(
+                    "SELECT * FROM dialogue WHERE id = ?", (dialogue_id,)
+                ).fetchone()
+                conn.execute("COMMIT;")
+                return _row_to_dialogue(updated)
             except Exception:
                 conn.execute("ROLLBACK;")
                 raise
@@ -1244,3 +1361,158 @@ class StateStore:
                 (cutoff, ts_epoch),
             ).fetchone()[0]
         return int(count)
+
+    # ------------------------------------------------------------------
+    # Tool permission approvals queue
+    # ------------------------------------------------------------------
+
+    def create_approval(
+        self,
+        channel: str,
+        tool_name: str,
+        args: dict[str, Any],
+        reason: str = "",
+    ) -> PermissionApproval:
+        """Persist a new pending tool approval request."""
+        _validate_choice(channel, VALID_ACTION_CHANNELS, "approval channel")
+        approval_id = f"apr-{uuid.uuid4().hex[:8]}"
+        args_json = json.dumps(args, ensure_ascii=False, sort_keys=True)
+        now = _iso_now()
+
+        with self._write_lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO permission_approvals(
+                        id, channel, tool_name, args_json, reason, status,
+                        remember_scope, created_at, resolved_at, resolved_by
+                    ) VALUES (?, ?, ?, ?, ?, 'pending', NULL, ?, NULL, NULL)
+                    """,
+                    (approval_id, channel, tool_name, args_json, reason, now),
+                )
+                row = conn.execute(
+                    "SELECT * FROM permission_approvals WHERE id = ?",
+                    (approval_id,),
+                ).fetchone()
+                conn.execute("COMMIT;")
+                return _row_to_approval(row)
+            except Exception:
+                conn.execute("ROLLBACK;")
+                raise
+
+    def get_approval(self, approval_id: str) -> PermissionApproval | None:
+        """Fetch a single permission approval by ID, or None if missing."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM permission_approvals WHERE id = ?",
+                (approval_id,),
+            ).fetchone()
+        return _row_to_approval(row) if row is not None else None
+
+    def list_approvals(
+        self,
+        status: str | None = None,
+        limit: int = 50,
+    ) -> list[PermissionApproval]:
+        """List permission approvals optionally filtered by status, newest first."""
+        if limit <= 0:
+            return []
+        with self._connect() as conn:
+            if status is None:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM permission_approvals
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ?
+                    """,
+                    (limit,),
+                ).fetchall()
+            else:
+                _validate_choice(status, VALID_APPROVAL_STATUSES, "approval status")
+                rows = conn.execute(
+                    """
+                    SELECT * FROM permission_approvals
+                    WHERE status = ?
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ?
+                    """,
+                    (status, limit),
+                ).fetchall()
+        return [_row_to_approval(r) for r in rows]
+
+    def resolve_approval(
+        self,
+        approval_id: str,
+        status: str,
+        remember_scope: str | None = None,
+        resolved_by: str = "user",
+    ) -> PermissionApproval | None:
+        """Resolve an approval request with status and optional remember_scope."""
+        _validate_choice(status, VALID_APPROVAL_STATUSES, "approval status")
+        if remember_scope is not None:
+            _validate_choice(remember_scope, VALID_REMEMBER_SCOPES, "remember_scope")
+        now = _iso_now()
+
+        with self._write_lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            try:
+                existing = conn.execute(
+                    "SELECT id FROM permission_approvals WHERE id = ?",
+                    (approval_id,),
+                ).fetchone()
+                if existing is None:
+                    conn.execute("COMMIT;")
+                    return None
+                conn.execute(
+                    """
+                    UPDATE permission_approvals
+                    SET status = ?, remember_scope = ?, resolved_at = ?, resolved_by = ?
+                    WHERE id = ?
+                    """,
+                    (status, remember_scope, now, resolved_by, approval_id),
+                )
+                row = conn.execute(
+                    "SELECT * FROM permission_approvals WHERE id = ?",
+                    (approval_id,),
+                ).fetchone()
+                conn.execute("COMMIT;")
+                return _row_to_approval(row)
+            except Exception:
+                conn.execute("ROLLBACK;")
+                raise
+
+    def expire_stale_approvals(
+        self,
+        max_age_sec: int = 86400,
+        now: datetime | None = None,
+    ) -> int:
+        """Mark pending approvals older than ``max_age_sec`` as expired."""
+        current = _utc_now(now)
+        cutoff = current - timedelta(seconds=max(0, int(max_age_sec)))
+        current_iso = current.isoformat()
+
+        with self._write_lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            try:
+                rows = conn.execute(
+                    "SELECT id, created_at FROM permission_approvals WHERE status = 'pending'"
+                ).fetchall()
+                stale_ids = [
+                    row["id"] for row in rows if _parse_iso(row["created_at"]) < cutoff
+                ]
+                if stale_ids:
+                    placeholders = ",".join("?" for _ in stale_ids)
+                    conn.execute(
+                        f"""
+                        UPDATE permission_approvals
+                        SET status = 'expired', resolved_at = ?, resolved_by = 'system:timeout'
+                        WHERE id IN ({placeholders})
+                        """,
+                        [current_iso, *stale_ids],
+                    )
+                conn.execute("COMMIT;")
+                return len(stale_ids)
+            except Exception:
+                conn.execute("ROLLBACK;")
+                raise

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gwa"
-version = "2.0.0"
-description = "Global Workspace Agents v2 — Persistent Autonomous Cognitive Engine"
+version = "2.1.0"
+description = "Global Workspace Agents v2.1 — Compact Autonomous Agent Harness"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
@@ -23,9 +23,16 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "ddgs>=9.0",
     "tavily-python>=0.5",
+    "mcp>=1.9.0",
+    "pyyaml>=6.0",
+    "python-multipart>=0.0.9",
+    "tomli-w>=1.0",
 ]
 
 [project.optional-dependencies]
+voice = [
+    "edge-tts>=7.0",
+]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
@@ -36,3 +43,6 @@ gwa = "gwa.cli.main:cli"
 
 [tool.setuptools.packages.find]
 include = ["gwa*"]
+
+[tool.setuptools.package-data]
+"gwa.assets" = ["defaults/**/*"]

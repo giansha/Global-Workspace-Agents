@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 Provenance = Literal["user_stated", "external_observed", "self_inferred"]
 DialogueRole = Literal["user", "assistant"]
@@ -12,6 +12,8 @@ InnerKind = Literal["impulse_summary", "decision", "reflection", "consolidation"
 ActionChannel = Literal["chat", "autonomous"]
 ThreadOrigin = Literal["seed", "user", "exploration"]
 ThreadStatus = Literal["active", "parked", "resolved"]
+ApprovalStatus = Literal["pending", "approved", "denied", "expired"]
+RememberScope = Literal["once", "session", "rule"]
 
 VALID_PROVENANCES: frozenset[str] = frozenset(
     {"user_stated", "external_observed", "self_inferred"}
@@ -26,6 +28,10 @@ VALID_INNER_KINDS: frozenset[str] = frozenset(
 VALID_ACTION_CHANNELS: frozenset[str] = frozenset({"chat", "autonomous"})
 VALID_THREAD_ORIGINS: frozenset[str] = frozenset({"seed", "user", "exploration"})
 VALID_THREAD_STATUSES: frozenset[str] = frozenset({"active", "parked", "resolved"})
+VALID_APPROVAL_STATUSES: frozenset[str] = frozenset(
+    {"pending", "approved", "denied", "expired"}
+)
+VALID_REMEMBER_SCOPES: frozenset[str] = frozenset({"once", "session", "rule"})
 
 
 @dataclass
@@ -40,6 +46,23 @@ class DialogueEntry:
     delivered: bool
     thread_id: str | None
     created_at: str
+    attachments: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class PermissionApproval:
+    """Persisted tool permission approval request for chat or autonomous calls."""
+
+    id: str
+    channel: str
+    tool_name: str
+    args_json: str
+    reason: str
+    status: str
+    remember_scope: str | None
+    created_at: str
+    resolved_at: str | None
+    resolved_by: str | None
 
 
 @dataclass

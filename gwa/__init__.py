@@ -1,3 +1,3 @@
-"""Global Workspace Agents v2 package."""
+"""Global Workspace Agents v2.1 package."""
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
