@@ -443,6 +443,8 @@ def build_sandbox_tools(workspace_dir: Path, config: GWAConfig) -> list[ToolSpec
             },
             handler=read_file,
             mutates_workspace=False,
+            source="builtin:sandbox",
+            risk_level="read",
         ),
         ToolSpec(
             name="write_file",
@@ -458,6 +460,8 @@ def build_sandbox_tools(workspace_dir: Path, config: GWAConfig) -> list[ToolSpec
             },
             handler=write_file,
             mutates_workspace=True,
+            source="builtin:sandbox",
+            risk_level="write",
         ),
         ToolSpec(
             name="list_files",
@@ -471,6 +475,8 @@ def build_sandbox_tools(workspace_dir: Path, config: GWAConfig) -> list[ToolSpec
             },
             handler=list_files,
             mutates_workspace=False,
+            source="builtin:sandbox",
+            risk_level="read",
         ),
         ToolSpec(
             name="run_shell",
@@ -485,5 +491,7 @@ def build_sandbox_tools(workspace_dir: Path, config: GWAConfig) -> list[ToolSpec
             },
             handler=run_shell,
             mutates_workspace=True,
+            source="builtin:sandbox",
+            risk_level="exec",
         ),
     ]

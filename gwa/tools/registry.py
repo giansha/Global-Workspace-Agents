@@ -3,9 +3,23 @@
 from __future__ import annotations
 
 import inspect
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from gwa.permissions.policy import PermissionEngine
+
+_APPROVAL_ID_RE = re.compile(r"\b(apr-[0-9a-f]+)\b")
+
+
+@dataclass(slots=True, frozen=True)
+class ToolContext:
+    """Execution channel and optional thread metadata for a tool invocation."""
+
+    channel: Literal["chat", "autonomous"]
+    thread_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -29,6 +43,8 @@ class ToolSpec:
     parameters: dict[str, Any]
     handler: Callable[..., Awaitable[ToolResult] | ToolResult]
     mutates_workspace: bool = False
+    source: str = "builtin"
+    risk_level: str = "read"
 
     def to_openai_schema(self) -> dict[str, Any]:
         """Export this tool as a standard OpenAI function-calling schema."""
@@ -47,10 +63,22 @@ class ToolRegistry:
 
     def __init__(self) -> None:
         self._tools: dict[str, ToolSpec] = {}
+        self._permission_engine: PermissionEngine | None = None
+
+    def set_permission_engine(self, engine: PermissionEngine | None) -> None:
+        """Attach (or clear) the unified PermissionEngine used to gate execute()."""
+        self._permission_engine = engine
 
     def register(self, spec: ToolSpec) -> None:
         """Register (or replace) a tool specification by name."""
         self._tools[spec.name] = spec
+
+    def unregister_by_source(self, source: str) -> int:
+        """Remove all registered tools matching ``source`` and return count removed."""
+        to_remove = [name for name, spec in self._tools.items() if spec.source == source]
+        for name in to_remove:
+            del self._tools[name]
+        return len(to_remove)
 
     def get(self, name: str) -> ToolSpec | None:
         """Look up a registered ToolSpec by name."""
@@ -74,8 +102,14 @@ class ToolRegistry:
         spec = self._tools.get(name)
         return bool(spec.mutates_workspace) if spec is not None else False
 
-    async def execute(self, name: str, arguments: dict[str, Any] | None = None) -> ToolResult:
-        """Execute a registered tool with defensive error wrapping."""
+    async def execute(
+        self,
+        name: str,
+        arguments: dict[str, Any] | None = None,
+        *,
+        ctx: ToolContext | None = None,
+    ) -> ToolResult:
+        """Execute a registered tool with permission gating and defensive error wrapping."""
         spec = self._tools.get(name)
         if spec is None:
             return ToolResult(
@@ -95,6 +129,30 @@ class ToolRegistry:
                 summary=f"{name} invalid arguments",
                 mutates_workspace=spec.mutates_workspace,
             )
+
+        if self._permission_engine is not None:
+            effective_ctx = ctx if ctx is not None else ToolContext(channel="autonomous")
+            allowed, message = await self._permission_engine.authorize_and_wait(
+                spec,
+                kwargs,
+                effective_ctx,
+            )
+            if not allowed:
+                if "queued as" in message:
+                    match = _APPROVAL_ID_RE.search(message)
+                    summary = (
+                        f"approval queued: {name} ({match.group(1)})"
+                        if match
+                        else f"approval queued: {name}"
+                    )
+                else:
+                    summary = f"permission denied: {name}"
+                return ToolResult(
+                    success=False,
+                    output=message,
+                    summary=summary,
+                    mutates_workspace=False,
+                )
 
         try:
             outcome = spec.handler(**kwargs)

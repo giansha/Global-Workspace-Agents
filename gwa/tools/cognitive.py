@@ -289,6 +289,8 @@ def build_cognitive_tools(
             },
             handler=manage_thread,
             mutates_workspace=False,
+            source="builtin:cognitive",
+            risk_level="write",
         ),
         ToolSpec(
             name="update_belief",
@@ -306,6 +308,8 @@ def build_cognitive_tools(
             },
             handler=update_belief,
             mutates_workspace=False,
+            source="builtin:cognitive",
+            risk_level="write",
         ),
         ToolSpec(
             name="update_user_model",
@@ -323,6 +327,8 @@ def build_cognitive_tools(
             },
             handler=update_user_model,
             mutates_workspace=False,
+            source="builtin:cognitive",
+            risk_level="write",
         ),
         ToolSpec(
             name="message_user",
@@ -337,5 +343,7 @@ def build_cognitive_tools(
             },
             handler=message_user,
             mutates_workspace=False,
+            source="builtin:cognitive",
+            risk_level="external",
         ),
     ]

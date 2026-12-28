@@ -210,6 +210,8 @@ def build_web_tools(config: GWAConfig) -> list[ToolSpec]:
             },
             handler=web_search,
             mutates_workspace=False,
+            source="builtin:web",
+            risk_level="network",
         ),
         ToolSpec(
             name="web_fetch",
@@ -224,5 +226,7 @@ def build_web_tools(config: GWAConfig) -> list[ToolSpec]:
             },
             handler=web_fetch,
             mutates_workspace=False,
+            source="builtin:web",
+            risk_level="network",
         ),
     ]
