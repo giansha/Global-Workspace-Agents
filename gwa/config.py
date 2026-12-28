@@ -12,8 +12,8 @@ from pydantic import BaseModel, Field
 ThinkingParamStyle = Literal["auto", "none", "enable_thinking", "reasoning_effort"]
 ThinkingMode = Literal["off", "low", "medium"]
 LanguageCode = Literal["zh-CN", "en"]
-VoiceSTTProvider = Literal["disabled", "openai_compat"]
-VoiceTTSProvider = Literal["disabled", "openai_compat", "edge_tts"]
+VoiceSTTProvider = Literal["disabled", "openai_compat", "dashscope"]
+VoiceTTSProvider = Literal["disabled", "openai_compat", "dashscope", "edge_tts"]
 
 
 class GWAConfig(BaseModel):

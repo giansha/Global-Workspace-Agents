@@ -573,7 +573,7 @@ def create_app(
                 status_code=501,
                 detail=(
                     "STT provider is disabled. Configure [voice] stt_provider = 'openai_compat' "
-                    "in config.toml (or GWA_VOICE_STT_PROVIDER) and check `gwa voice status --json`."
+                    "or 'dashscope' in config.toml (or GWA_VOICE_STT_PROVIDER) and check `gwa voice status --json`."
                 ),
             )
         data = await file.read()

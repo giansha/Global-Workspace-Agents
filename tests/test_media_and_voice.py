@@ -315,3 +315,97 @@ async def test_edge_tts_provider_missing_and_mocked(tmp_path: Path, monkeypatch)
     audio = await tts.synthesize("你好")
     assert audio.data == b"chunk1chunk2"
     assert audio.mime_type == "audio/mpeg"
+
+
+def test_vision_param_error_ignores_image_dimension_validation():
+    err = _make_bad_request(
+        "InvalidParameter: The image length and width do not meet the model restrictions. "
+        "[height:1 or width:1 must be larger than 10] (image_url)"
+    )
+    assert _is_vision_param_error(err) is False
+
+
+@pytest.mark.asyncio
+async def test_dashscope_stt_and_tts_mocked_http(tmp_path: Path, monkeypatch):
+    from gwa.media.voice import DashScopeSTT, DashScopeTTS
+
+    audio_file = tmp_path / "voice.wav"
+    audio_file.write_bytes(b"RIFFfakewav")
+
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        if request.url.path == "/compatible-mode/v1/chat/completions":
+            assert request.headers["authorization"] == "Bearer ds-key"
+            payload = json.loads(request.content.decode("utf-8"))
+            assert payload["model"] == "qwen3.8-omni-flash"
+            assert payload["enable_thinking"] is False
+            content = payload["messages"][0]["content"]
+            assert content[0]["type"] == "input_audio"
+            assert content[0]["input_audio"]["format"] == "wav"
+            assert content[0]["input_audio"]["data"].startswith("data:audio/wav;base64,")
+            return httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": "今天东京天气很好。"}}]},
+            )
+        if request.url.path == "/api/v1/services/aigc/multimodal-generation/generation":
+            assert request.headers["authorization"] == "Bearer ds-key"
+            payload = json.loads(request.content.decode("utf-8"))
+            assert payload["model"] == "qwen3-tts-flash"
+            assert payload["input"]["voice"] == "Cherry"
+            assert payload["input"]["text"] == "你好呀"
+            return httpx.Response(
+                200,
+                json={
+                    "output": {
+                        "audio": {
+                            "data": "",
+                            "url": "https://oss.example.com/out.wav",
+                        }
+                    }
+                },
+            )
+        if str(request.url) == "https://oss.example.com/out.wav":
+            return httpx.Response(
+                200,
+                content=b"RIFFgeneratedwav",
+                headers={"content-type": "audio/x-wav"},
+            )
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    real_async_client = httpx.AsyncClient
+
+    def patched_client(*args, **kwargs):
+        kwargs["transport"] = transport
+        return real_async_client(*args, **kwargs)
+
+    monkeypatch.setattr("gwa.media.voice.httpx.AsyncClient", patched_client)
+
+    cfg = GWAConfig(
+        agent_home=tmp_path,
+        api_base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+        api_key="ds-key",
+        voice_stt_provider="dashscope",
+        voice_tts_provider="dashscope",
+    )
+    stt, tts = build_voice_providers(cfg)
+    assert isinstance(stt, DashScopeSTT)
+    assert isinstance(tts, DashScopeTTS)
+    assert stt.model == "qwen3.8-omni-flash"
+    assert tts.model == "qwen3-tts-flash"
+    assert tts.default_voice == "Cherry"
+    assert (
+        tts.endpoint_url
+        == "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
+    )
+
+    tr = await stt.transcribe(audio_file, "audio/wav", language="zh-CN")
+    assert tr.text == "今天东京天气很好。"
+    assert tr.language == "zh-CN"
+
+    ar = await tts.synthesize("你好呀")
+    assert ar.data == b"RIFFgeneratedwav"
+    assert ar.mime_type == "audio/wav"
+    assert len(captured) == 3

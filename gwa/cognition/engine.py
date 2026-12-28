@@ -403,7 +403,7 @@ class CognitiveEngine:
             try:
                 audio = await self.tts_provider.synthesize(
                     entry.content,
-                    voice=self.config.voice_tts_voice or None,
+                    voice=None,
                     output_format="mp3",
                 )
                 meta = self.media_store.save_bytes(audio.data, audio.mime_type)
@@ -797,7 +797,7 @@ class CognitiveEngine:
             try:
                 audio = await self.tts_provider.synthesize(
                     final_content,
-                    voice=self.config.voice_tts_voice or None,
+                    voice=None,
                     output_format="mp3",
                 )
                 audio_meta = self.media_store.save_bytes(audio.data, audio.mime_type)

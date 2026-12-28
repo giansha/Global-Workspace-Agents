@@ -260,6 +260,20 @@ def _is_vision_param_error(exc: BadRequestError) -> bool:
     msg = _error_text(exc)
     if "stream_options" in msg:
         return False
+    # Image payload/dimension validation errors prove the model *does* accept images;
+    # do not cache the model as vision-unsupported for a single invalid/tiny image.
+    payload_validation_tokens = (
+        "length and width",
+        "must be larger than",
+        "image size",
+        "dimensions",
+        "aspect ratio",
+        "invalid base64",
+        "cannot decode",
+        "corrupt",
+    )
+    if any(tok in msg for tok in payload_validation_tokens):
+        return False
     vision_tokens = (
         "image_url",
         "image input",

@@ -264,31 +264,54 @@ def _parse_mcp_args(
 
 
 def _voice_status_dict(cfg: GWAConfig) -> dict[str, Any]:
+    from gwa.media.voice import (
+        DASHSCOPE_DEFAULT_STT_MODEL,
+        DASHSCOPE_DEFAULT_TTS_MODEL,
+        DASHSCOPE_DEFAULT_TTS_VOICE,
+        _resolve_dashscope_tts_url,
+    )
+
     edge_installed = importlib.util.find_spec("edge_tts") is not None
     stt_url = cfg.voice_stt_base_url or cfg.api_base_url
     tts_url = cfg.voice_tts_base_url or cfg.api_base_url
 
-    stt_ready = cfg.voice_stt_provider == "openai_compat" and bool(stt_url)
+    stt_ready = cfg.voice_stt_provider in {"openai_compat", "dashscope"} and bool(stt_url)
+    stt_model = cfg.voice_stt_model
+    if cfg.voice_stt_provider == "dashscope" and (not stt_model or stt_model == "whisper-1"):
+        stt_model = DASHSCOPE_DEFAULT_STT_MODEL
+
+    tts_model = cfg.voice_tts_model
+    tts_voice = cfg.voice_tts_voice
     if cfg.voice_tts_provider == "openai_compat":
         tts_ready = bool(tts_url)
+        effective_tts_url = tts_url
+    elif cfg.voice_tts_provider == "dashscope":
+        tts_ready = bool(tts_url)
+        effective_tts_url = _resolve_dashscope_tts_url(tts_url)
+        if not tts_model or tts_model == "tts-1":
+            tts_model = DASHSCOPE_DEFAULT_TTS_MODEL
+        if not tts_voice or tts_voice == "alloy":
+            tts_voice = DASHSCOPE_DEFAULT_TTS_VOICE
     elif cfg.voice_tts_provider == "edge_tts":
         tts_ready = edge_installed
+        effective_tts_url = ""
     else:
         tts_ready = False
+        effective_tts_url = ""
 
     return {
         "stt": {
             "provider": cfg.voice_stt_provider,
-            "base_url": stt_url if cfg.voice_stt_provider == "openai_compat" else "",
-            "model": cfg.voice_stt_model,
+            "base_url": stt_url if cfg.voice_stt_provider in {"openai_compat", "dashscope"} else "",
+            "model": stt_model,
             "api_key_set": bool(cfg.voice_stt_api_key or cfg.api_key),
             "configured": stt_ready,
         },
         "tts": {
             "provider": cfg.voice_tts_provider,
-            "base_url": tts_url if cfg.voice_tts_provider == "openai_compat" else "",
-            "model": cfg.voice_tts_model,
-            "voice": cfg.voice_tts_voice,
+            "base_url": effective_tts_url,
+            "model": tts_model,
+            "voice": tts_voice,
             "api_key_set": bool(cfg.voice_tts_api_key or cfg.api_key),
             "edge_tts_installed": edge_installed,
             "configured": tts_ready,
@@ -636,10 +659,10 @@ def doctor_cmd(agent_home: Path | None, as_json: bool) -> None:
     # 7. Voice provider check
     vs = _voice_status_dict(cfg)
     voice_issues: list[str] = []
-    if cfg.voice_stt_provider == "openai_compat" and not vs["stt"]["configured"]:
-        voice_issues.append("STT openai_compat missing base_url")
-    if cfg.voice_tts_provider == "openai_compat" and not vs["tts"]["configured"]:
-        voice_issues.append("TTS openai_compat missing base_url")
+    if cfg.voice_stt_provider in {"openai_compat", "dashscope"} and not vs["stt"]["configured"]:
+        voice_issues.append(f"STT {cfg.voice_stt_provider} missing base_url")
+    if cfg.voice_tts_provider in {"openai_compat", "dashscope"} and not vs["tts"]["configured"]:
+        voice_issues.append(f"TTS {cfg.voice_tts_provider} missing base_url")
     if cfg.voice_tts_provider == "edge_tts" and not vs["tts"]["edge_tts_installed"]:
         voice_issues.append('TTS edge_tts selected but edge-tts not installed (pip install "gwa[voice]")')
     if voice_issues:
