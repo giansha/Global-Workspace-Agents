@@ -4,6 +4,8 @@
 
 ### An Autonomous Cognitive Agent That Lives in a Real Sandbox — Exploring, Running Code, Forming Beliefs, and Starting Conversations on Its Own
 
+**Language / 语言:** **English** · [简体中文](README_ZH.md)
+
 [![Paper](https://img.shields.io/badge/Paper-arXiv%202604.08206-b31b1b?style=flat-square&logo=arxiv)](https://arxiv.org/abs/2604.08206)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Sandbox-Docker%20Ready-2496ED?style=flat-square&logo=docker&logoColor=white)](docker-compose.yml)
