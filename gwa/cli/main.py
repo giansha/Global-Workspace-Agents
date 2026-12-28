@@ -44,6 +44,11 @@ _HELP_TEXT = "\n".join(
         "  /tick               Trigger one System 2 autonomous cycle immediately",
         "  /pause              Pause background autonomous scheduler",
         "  /resume             Resume background autonomous scheduler",
+        "  /sleep              Put companion into sleep mode (suspends ticks & outreach)",
+        "  /wake               Wake companion from sleep mode",
+        "  /mute               Mute proactive voice synthesis",
+        "  /unmute             Unmute proactive voice synthesis",
+        "  /approvals          List pending tool permission approvals",
         "  /help               Show this help message",
         "  /quit               Exit the CLI (daemon keeps running in background)",
     ]
@@ -106,6 +111,17 @@ def render_event_line(
         ts = _short_ts(payload.get("created_at") or payload.get("timestamp"))
         prefix = f"[PROACTIVE {ts}]" if ts else "[PROACTIVE]"
         return f"{prefix} {content}"
+
+    if event_type == "permission_requested":
+        apr_id = str(payload.get("id", "?"))
+        channel = str(payload.get("channel", "?"))
+        tool_name = str(payload.get("tool_name", "?"))
+        reason = _truncate(str(payload.get("reason", "")), limit=120)
+        suffix = f" ({reason})" if reason else ""
+        return (
+            f"[APPROVAL {apr_id}] {channel}:{tool_name}{suffix} "
+            f"— use /approvals or `gwa perm approve {apr_id}`"
+        )
 
     if event_type == "thinking":
         if not show_thinking:
@@ -173,6 +189,8 @@ def render_event_line(
 def _event_style(event_type: str) -> str:
     if event_type == "proactive_message":
         return "bold yellow"
+    if event_type == "permission_requested":
+        return "bold magenta"
     if event_type == "thinking":
         return "dim magenta"
     return "dim cyan"
@@ -282,6 +300,11 @@ class SlashCommandHandler:
         trigger_tick: Callable[[], Awaitable[dict[str, Any]]] | None = None,
         pause_scheduler: Callable[[], Awaitable[dict[str, Any]]] | None = None,
         resume_scheduler: Callable[[], Awaitable[dict[str, Any]]] | None = None,
+        sleep_agent: Callable[[], Awaitable[dict[str, Any]]] | None = None,
+        wake_agent: Callable[[], Awaitable[dict[str, Any]]] | None = None,
+        mute_agent: Callable[[], Awaitable[dict[str, Any]]] | None = None,
+        unmute_agent: Callable[[], Awaitable[dict[str, Any]]] | None = None,
+        list_approvals: Callable[[], Awaitable[list[dict[str, Any]]]] | None = None,
     ) -> None:
         self.show_watch = show_watch
         self.show_thinking = show_thinking
@@ -290,6 +313,11 @@ class SlashCommandHandler:
         self._trigger_tick = trigger_tick
         self._pause_scheduler = pause_scheduler
         self._resume_scheduler = resume_scheduler
+        self._sleep_agent = sleep_agent
+        self._wake_agent = wake_agent
+        self._mute_agent = mute_agent
+        self._unmute_agent = unmute_agent
+        self._list_approvals = list_approvals
 
     def _apply_toggle(self, name: str, current: bool, arg: str) -> tuple[bool, str]:
         normalized = arg.strip().lower()
@@ -361,6 +389,47 @@ class SlashCommandHandler:
                 return CommandResult(message="Resume control is unavailable.")
             await self._resume_scheduler()
             return CommandResult(message="Background scheduler resumed.")
+
+        if cmd == "sleep":
+            if self._sleep_agent is None:
+                return CommandResult(message="Sleep control is unavailable.")
+            await self._sleep_agent()
+            return CommandResult(message="Companion is now sleeping (autonomous ticks & outreach paused).")
+
+        if cmd == "wake":
+            if self._wake_agent is None:
+                return CommandResult(message="Wake control is unavailable.")
+            await self._wake_agent()
+            return CommandResult(message="Companion is awake.")
+
+        if cmd == "mute":
+            if self._mute_agent is None:
+                return CommandResult(message="Mute control is unavailable.")
+            await self._mute_agent()
+            return CommandResult(message="Proactive voice muted.")
+
+        if cmd == "unmute":
+            if self._unmute_agent is None:
+                return CommandResult(message="Unmute control is unavailable.")
+            await self._unmute_agent()
+            return CommandResult(message="Proactive voice unmuted.")
+
+        if cmd == "approvals":
+            if self._list_approvals is None:
+                return CommandResult(message="Approvals listing is unavailable.")
+            items = await self._list_approvals()
+            if not items:
+                return CommandResult(message="No pending approvals.")
+            lines = [f"Pending approvals ({len(items)}):"]
+            for a in items:
+                aid = a.get("id", "?")
+                ch = a.get("channel", "?")
+                tool = a.get("tool_name", "?")
+                args_s = _truncate(str(a.get("args_json", "{}")), limit=100)
+                reason = _truncate(str(a.get("reason", "")), limit=100)
+                reason_suffix = f" ({reason})" if reason else ""
+                lines.append(f"  - {aid} [{ch}] {tool} args={args_s}{reason_suffix}")
+            return CommandResult(message="\n".join(lines))
 
         if cmd == "help":
             return CommandResult(message=_HELP_TEXT)
@@ -519,6 +588,64 @@ async def _run_prompt_loop(
                 console.print(f"Error: {exc}", style="bold red", markup=False)
 
 
+async def prompt_approval_inline(
+    client: httpx.AsyncClient,
+    console: Console,
+    payload: dict[str, Any],
+    *,
+    ask_fn: Callable[[str], Awaitable[str]] | None = None,
+) -> tuple[str, str]:
+    """Prompt the user inline for a chat tool approval and POST resolution to the daemon."""
+    approval_id = str(payload.get("id", ""))
+    channel = str(payload.get("channel", "chat"))
+    tool_name = str(payload.get("tool_name", "?"))
+    args = payload.get("args")
+    if args is None and "args_json" in payload:
+        args_str = str(payload.get("args_json", "{}"))
+    else:
+        args_str = json.dumps(args or {}, ensure_ascii=False)
+    reason = str(payload.get("reason", "")).strip()
+
+    console.print(
+        f"\n[APPROVAL REQUIRED {approval_id}] {channel}:{tool_name}({ _truncate(args_str, limit=180) })",
+        style="bold magenta",
+        markup=False,
+    )
+    if reason:
+        console.print(f"  Reason: {reason}", style="dim", markup=False)
+    console.print("  [1] Allow once  /  [2] Always allow (rule)  /  [3] Deny", style="bold")
+
+    prompt_text = "Choice [1/2/3] (default 3): "
+    try:
+        if ask_fn is not None:
+            raw_choice = await ask_fn(prompt_text)
+        else:
+            raw_choice = await asyncio.to_thread(input, prompt_text)
+    except (EOFError, KeyboardInterrupt):
+        raw_choice = "3"
+
+    choice = str(raw_choice).strip()
+    if choice == "1":
+        decision, remember = "approve", "once"
+    elif choice == "2":
+        decision, remember = "approve", "rule"
+    else:
+        decision, remember = "deny", "once"
+
+    if approval_id:
+        resp = await client.post(
+            f"/api/approvals/{approval_id}/resolve",
+            json={"decision": decision, "remember": remember, "resolved_by": "cli"},
+        )
+        resp.raise_for_status()
+        label = "approved (once)" if (decision == "approve" and remember == "once") else (
+            "approved (saved rule)" if decision == "approve" else "denied"
+        )
+        console.print(f"  -> {approval_id} {label}.", style="dim", markup=False)
+
+    return decision, remember
+
+
 async def _run_daemon_chat(url: str, *, show_watch: bool, show_thinking: bool) -> None:
     console = Console()
     base_url = url.rstrip("/")
@@ -569,6 +696,31 @@ async def _run_daemon_chat(url: str, *, show_watch: bool, show_thinking: bool) -
             r.raise_for_status()
             return r.json()
 
+        async def _sleep() -> dict[str, Any]:
+            r = await client.post("/api/control/sleep")
+            r.raise_for_status()
+            return r.json()
+
+        async def _wake() -> dict[str, Any]:
+            r = await client.post("/api/control/wake")
+            r.raise_for_status()
+            return r.json()
+
+        async def _mute() -> dict[str, Any]:
+            r = await client.post("/api/control/mute")
+            r.raise_for_status()
+            return r.json()
+
+        async def _unmute() -> dict[str, Any]:
+            r = await client.post("/api/control/unmute")
+            r.raise_for_status()
+            return r.json()
+
+        async def _list_approvals() -> list[dict[str, Any]]:
+            r = await client.get("/api/approvals", params={"status": "pending"})
+            r.raise_for_status()
+            return list(r.json().get("approvals") or [])
+
         handler = SlashCommandHandler(
             show_watch=show_watch,
             show_thinking=show_thinking,
@@ -577,6 +729,11 @@ async def _run_daemon_chat(url: str, *, show_watch: bool, show_thinking: bool) -
             trigger_tick=_trigger_tick,
             pause_scheduler=_pause,
             resume_scheduler=_resume,
+            sleep_agent=_sleep,
+            wake_agent=_wake,
+            mute_agent=_mute,
+            unmute_agent=_unmute,
+            list_approvals=_list_approvals,
         )
 
         stop_events = asyncio.Event()
@@ -590,7 +747,7 @@ async def _run_daemon_chat(url: str, *, show_watch: bool, show_thinking: bool) -
                             if stop_events.is_set():
                                 break
                             if (
-                                evt_name in {"tool_call", "tool_result"}
+                                evt_name in {"tool_call", "tool_result", "permission_requested"}
                                 and payload.get("channel") == "chat"
                             ):
                                 continue
@@ -621,6 +778,7 @@ async def _run_daemon_chat(url: str, *, show_watch: bool, show_thinking: bool) -
         async def _send_chat(message: str) -> None:
             printed_header = False
             wrote_any = False
+            prompted_approvals: set[str] = set()
             async with stream_client.stream("POST", "/api/chat", json={"message": message}) as resp:
                 resp.raise_for_status()
                 async for evt_name, payload in iter_sse_events(resp):
@@ -631,6 +789,24 @@ async def _run_daemon_chat(url: str, *, show_watch: bool, show_thinking: bool) -
                             printed_header = True
                         console.print(tok, end="", markup=False, soft_wrap=True)
                         wrote_any = True
+                    elif evt_name == "permission_requested":
+                        apr_id = str(payload.get("id", ""))
+                        if apr_id and apr_id in prompted_approvals:
+                            continue
+                        if apr_id:
+                            prompted_approvals.add(apr_id)
+                        if wrote_any:
+                            console.print()
+                            wrote_any = False
+                            printed_header = False
+                        try:
+                            await prompt_approval_inline(client, console, payload)
+                        except Exception as exc:
+                            console.print(
+                                f"[approval error] {exc}",
+                                style="bold red",
+                                markup=False,
+                            )
                     elif evt_name in {"tool_call", "tool_result"}:
                         if wrote_any:
                             console.print()
@@ -642,6 +818,19 @@ async def _run_daemon_chat(url: str, *, show_watch: bool, show_thinking: bool) -
                             payload,
                             show_watch=handler.show_watch,
                             show_thinking=handler.show_thinking,
+                        )
+                    elif evt_name == "audio_ready":
+                        if handler.show_watch:
+                            console.print(
+                                f"[audio] {payload.get('audio_url', '')}",
+                                style="dim",
+                                markup=False,
+                            )
+                    elif evt_name == "voice_error":
+                        console.print(
+                            f"[voice error] {payload.get('error', payload)}",
+                            style="dim yellow",
+                            markup=False,
                         )
                     elif evt_name == "error":
                         if wrote_any:
@@ -681,10 +870,12 @@ async def _run_embedded(agent_home: Path | None, *, show_watch: bool, show_think
     console = Console()
     cfg = load_config(agent_home=agent_home)
     engine = CognitiveEngine(cfg)
-    scheduler = AdaptiveScheduler(engine)
+    scheduler = AdaptiveScheduler(engine, is_sleeping=lambda: engine.is_sleeping)
+
+    await engine.startup()
 
     console.print(
-        f"Started embedded GWA v2 engine (agent_home={engine.agent_home}). Type /help for commands.",
+        f"Started embedded GWA v2.1 engine (agent_home={engine.agent_home}). Type /help for commands.",
         style="bold blue",
         markup=False,
     )
@@ -717,6 +908,25 @@ async def _run_embedded(agent_home: Path | None, *, show_watch: bool, show_think
         scheduler.resume()
         return {"paused": scheduler.paused}
 
+    async def _sleep() -> dict[str, Any]:
+        ui = engine.set_sleeping(True)
+        scheduler.notify()
+        return ui.to_dict()
+
+    async def _wake() -> dict[str, Any]:
+        ui = engine.set_sleeping(False)
+        scheduler.notify()
+        return ui.to_dict()
+
+    async def _mute() -> dict[str, Any]:
+        return engine.set_muted(True).to_dict()
+
+    async def _unmute() -> dict[str, Any]:
+        return engine.set_muted(False).to_dict()
+
+    async def _list_approvals() -> list[dict[str, Any]]:
+        return [asdict(a) for a in engine.store.list_approvals(status="pending")]
+
     handler = SlashCommandHandler(
         show_watch=show_watch,
         show_thinking=show_thinking,
@@ -725,6 +935,11 @@ async def _run_embedded(agent_home: Path | None, *, show_watch: bool, show_think
         trigger_tick=_trigger_tick,
         pause_scheduler=_pause,
         resume_scheduler=_resume,
+        sleep_agent=_sleep,
+        wake_agent=_wake,
+        mute_agent=_mute,
+        unmute_agent=_unmute,
+        list_approvals=_list_approvals,
     )
 
     sub_queue = engine.subscribe()
@@ -767,6 +982,7 @@ async def _run_embedded(agent_home: Path | None, *, show_watch: bool, show_think
         await _run_prompt_loop(console=console, handler=handler, send_message=_send_chat)
     finally:
         await scheduler.stop()
+        await engine.shutdown()
         event_task.cancel()
         try:
             await event_task
@@ -777,7 +993,7 @@ async def _run_embedded(agent_home: Path | None, *, show_watch: bool, show_think
 
 @click.group()
 def cli() -> None:
-    """Global Workspace Agents v2 — persistent autonomous cognitive engine CLI."""
+    """Global Workspace Agents v2.1 — persistent autonomous cognitive engine CLI."""
 
 
 @cli.command("daemon")
@@ -823,3 +1039,8 @@ def chat_cmd(url: str, watch: bool, thinking: bool) -> None:
 def run_cmd(agent_home: Path | None, watch: bool, thinking: bool) -> None:
     """Run embedded CognitiveEngine + AdaptiveScheduler in a single interactive process."""
     asyncio.run(_run_embedded(agent_home, show_watch=watch, show_thinking=thinking))
+
+
+from gwa.cli.harness_cmds import register_harness_commands as _register_harness_commands  # noqa: E402
+
+_register_harness_commands(cli)
