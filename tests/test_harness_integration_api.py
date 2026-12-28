@@ -408,3 +408,17 @@ async def test_permissions_approvals_mcp_skills_pets_themes_endpoints(tmp_path: 
         assert r_ui.status_code == 200
         ui_cfg = (await client.get("/api/ui/config")).json()
         assert ui_cfg["active_theme"] == "default-dark" and ui_cfg["muted"] is True
+
+
+@pytest.mark.asyncio
+async def test_voice_chat_returns_http_501_when_stt_disabled(tmp_path: Path):
+    cfg = GWAConfig(agent_home=tmp_path, voice_stt_provider="disabled")
+    engine = CognitiveEngine(cfg, llm=_FakeLLM())
+    app = create_app(cfg, engine=engine)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post(
+            "/api/voice/chat",
+            files={"file": ("clip.wav", b"RIFFfake", "audio/wav")},
+        )
+        assert resp.status_code == 501

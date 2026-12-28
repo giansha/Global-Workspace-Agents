@@ -129,8 +129,12 @@ def _rule_matches_tool(rule_tool: str | list[str], tool_name: str) -> bool:
     return any(fnmatch.fnmatchcase(tool_name, pat) for pat in patterns)
 
 
-def _command_prefix_matches(raw_cmd: str, prefixes: list[str]) -> bool:
-    cmd = raw_cmd.lstrip()
+_SHELL_CHAIN_RE = re.compile(r"(&&|\|\||[;|`\r\n]|<\(|\$\()")
+_SHELL_SPLIT_RE = re.compile(r"(?:&&|\|\||[;|\r\n])+")
+
+
+def _single_command_prefix_matches(cmd_segment: str, prefixes: list[str]) -> bool:
+    cmd = cmd_segment.lstrip()
     for prefix in prefixes:
         if not prefix:
             continue
@@ -138,11 +142,21 @@ def _command_prefix_matches(raw_cmd: str, prefixes: list[str]) -> bool:
             cmd == prefix
             or cmd.startswith(f"{prefix} ")
             or cmd.startswith(f"{prefix}\t")
-            or cmd.startswith(f"{prefix}\n")
             or (prefix.endswith((" ", "/", "=")) and cmd.startswith(prefix))
         ):
             return True
     return False
+
+
+def _command_prefix_matches(raw_cmd: str, prefixes: list[str], *, effect: str) -> bool:
+    if effect == "allow":
+        # Never allow shell chaining, piping, newlines, or command substitution to bypass a prefix allowlist.
+        if _SHELL_CHAIN_RE.search(raw_cmd):
+            return False
+        return _single_command_prefix_matches(raw_cmd, prefixes)
+    # For deny/ask rules, match if ANY chained segment starts with a targeted prefix.
+    segments = [seg for seg in _SHELL_SPLIT_RE.split(raw_cmd) if seg.strip()]
+    return any(_single_command_prefix_matches(seg, prefixes) for seg in segments)
 
 
 def _rule_matches_args(rule: PermissionRule, arguments: dict[str, Any], workspace_dir: Path) -> bool:
@@ -181,7 +195,9 @@ def _rule_matches_args(rule: PermissionRule, arguments: dict[str, Any], workspac
 
     if rule.command_prefix is not None:
         raw_cmd = arguments.get("command")
-        if not isinstance(raw_cmd, str) or not _command_prefix_matches(raw_cmd, rule.command_prefix):
+        if not isinstance(raw_cmd, str) or not _command_prefix_matches(
+            raw_cmd, rule.command_prefix, effect=rule.effect
+        ):
             return False
 
     if rule.command_regex is not None:

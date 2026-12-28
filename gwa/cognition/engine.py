@@ -981,10 +981,11 @@ class CognitiveEngine:
                 for tc in resp.tool_calls:
                     epoch_changed = self.interaction_epoch != start_epoch
                     if tc.name == _PROACTIVE_TOOL_NAME:
-                        if not gate.allowed:
+                        if not gate.allowed or self.is_sleeping:
+                            block_reason = "sleeping" if self.is_sleeping else gate.reason
                             result = ToolResult(
                                 success=False,
-                                output=f"Blocked by Proactive Gate: {gate.reason}",
+                                output=f"Blocked by Proactive Gate: {block_reason}",
                                 summary="message_user blocked by gate",
                             )
                         elif epoch_changed:

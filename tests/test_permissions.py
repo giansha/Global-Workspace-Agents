@@ -338,3 +338,45 @@ def test_builtin_tool_sources_risk_levels_and_unregister_by_source(tmp_path: Pat
     assert reg.get("web_search") is None
     assert reg.get("web_fetch") is None
     assert reg.get("read_file") is not None
+
+
+def test_command_prefix_blocks_shell_chaining_on_allow_and_catches_chained_deny(tmp_path: Path):
+    cfg = load_config(agent_home=tmp_path)
+    bootstrap_agent_home(cfg)
+    store = StateStore(tmp_path / "state.db")
+    store.initialize()
+    engine = PermissionEngine(tmp_path / "permissions.toml", store, tmp_path / "workspace")
+    shell_spec = ToolSpec(
+        name="run_shell",
+        description="shell",
+        parameters={},
+        handler=lambda **_: ToolResult(True, "ok", "ok"),
+        source="builtin:sandbox",
+        risk_level="exec",
+    )
+
+    engine.add_rule(
+        PermissionRule(
+            id="allow-pytest",
+            channel="autonomous",
+            tool="run_shell",
+            effect="allow",
+            command_prefix=["pytest"],
+        )
+    )
+    engine.add_rule(
+        PermissionRule(
+            id="deny-curl",
+            channel="*",
+            tool="run_shell",
+            effect="deny",
+            command_prefix=["curl"],
+        )
+    )
+
+    assert engine.evaluate(shell_spec, {"command": "pytest -q"}, ToolContext(channel="autonomous")).effect == "allow"
+    # Chaining / substitution must NOT match prefix allow rule
+    assert engine.evaluate(shell_spec, {"command": "pytest -q && ls"}, ToolContext(channel="autonomous")).effect == "ask"
+    assert engine.evaluate(shell_spec, {"command": "pytest $(whoami)"}, ToolContext(channel="autonomous")).effect == "ask"
+    # Chained deny must still trigger deny even when not first segment
+    assert engine.evaluate(shell_spec, {"command": "echo ok; curl https://evil.test"}, ToolContext(channel="chat")).effect == "deny"

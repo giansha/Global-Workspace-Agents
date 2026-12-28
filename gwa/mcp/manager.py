@@ -727,8 +727,20 @@ class MCPManager:
                 )
             except Exception as exc:
                 err_text = _format_exception(exc)
-                # Treat closed transport errors as a server-level crash without taking down GWA.
-                if "closed" in err_text.lower() or "ConnectionClosed" in type(exc).__name__:
+                # Treat closed transport exceptions as a server-level crash without disabling on normal RPC errors
+                # whose text happens to mention "closed" (e.g. "Pull request is closed").
+                exc_chain: list[BaseException] = [exc]
+                if isinstance(exc, BaseExceptionGroup):
+                    exc_chain.extend(exc.exceptions)
+                is_transport_closed = any(
+                    isinstance(e, (BrokenPipeError, ConnectionResetError, EOFError))
+                    or any(
+                        tok in type(e).__name__
+                        for tok in ("ClosedResource", "BrokenResource", "ConnectionClosed", "EndOfStream")
+                    )
+                    for e in exc_chain
+                )
+                if is_transport_closed:
                     conn.status.state = "error"
                     conn.status.last_error = err_text
                     conn.status.tools = []
