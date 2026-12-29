@@ -9,6 +9,7 @@ import mimetypes
 import os
 import re
 import sqlite3
+import subprocess
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal, NoReturn
@@ -18,6 +19,7 @@ import httpx
 
 from gwa import __version__
 from gwa.assets.manager import AssetManager
+from gwa.assets.presets import PresetFetchError, install_pet_preset
 from gwa.bootstrap import bootstrap_agent_home
 from gwa.config import GWAConfig, load_config
 from gwa.mcp.manager import MCPManager, MCPServerConfig, validate_server_name
@@ -1495,6 +1497,62 @@ def pet_install_cmd(source: Path, agent_home: Path | None, as_json: bool) -> Non
     _emit_ok("pet.install", manifest.to_dict(), as_json, message=f"Installed pet pack '{manifest.id}'")
 
 
+@pet_group.command("install-preset")
+@click.argument("preset_id")
+@click.option(
+    "--from-dir",
+    default=None,
+    type=click.Path(path_type=Path),
+    help="Offline import from a local preset repository directory (e.g., cloned dsh-pet).",
+)
+@click.option(
+    "--set",
+    "activate",
+    is_flag=True,
+    default=False,
+    help="Activate the installed preset immediately and notify any running daemon.",
+)
+@_agent_home_option
+@_json_option
+def pet_install_preset_cmd(
+    preset_id: str,
+    from_dir: Path | None,
+    activate: bool,
+    agent_home: Path | None,
+    as_json: bool,
+) -> None:
+    """Install a curated pet animation preset (e.g., dsh-whale) into $AGENT_HOME/pets/."""
+    cfg = _load_cfg_safe("pet.install-preset", agent_home, as_json)
+    mgr = _make_asset_manager(cfg)
+    try:
+        pet, ui = install_pet_preset(
+            mgr,
+            preset_id,
+            from_dir=from_dir,
+            activate=activate,
+        )
+    except ValueError as exc:
+        _emit_error("pet.install-preset", "INVALID_ARGUMENT", str(exc), as_json, exit_code=2)
+    except PresetFetchError as exc:
+        _emit_error("pet.install-preset", "PRESET_FETCH_FAILED", str(exc), as_json, exit_code=1)
+
+    synced = False
+    if activate:
+        synced = _notify_daemon(cfg, "PUT", "/api/ui/config", {"active_pet": pet.id})
+    data = {
+        "installed": True,
+        "pet": pet.to_dict(),
+        "ui": ui.to_dict(),
+        "daemon_synced": synced,
+    }
+    msg = (
+        f"Installed preset '{pet.id}' (active={ui.active_pet}, daemon_synced={synced})"
+        if activate
+        else f"Installed preset '{pet.id}'"
+    )
+    _emit_ok("pet.install-preset", data, as_json, message=msg)
+
+
 @pet_group.command("set")
 @click.argument("pet_id")
 @_agent_home_option
@@ -1827,6 +1885,72 @@ def workspace_export_cmd(output_path: Path, agent_home: Path | None, as_json: bo
     )
 
 
+# ---------------------------------------------------------------------------
+# Desktop pet UI launcher
+# ---------------------------------------------------------------------------
+
+
+def resolve_desktop_dir() -> Path | None:
+    """Locate the Electron desktop app directory (GWA_DESKTOP_DIR or <repo_root>/desktop)."""
+    env_dir = os.environ.get("GWA_DESKTOP_DIR", "").strip()
+    if env_dir:
+        candidate = Path(env_dir).expanduser()
+        return candidate if candidate.is_dir() else None
+    repo_desktop = Path(__file__).resolve().parents[2] / "desktop"
+    return repo_desktop if repo_desktop.is_dir() else None
+
+
+@click.command("desktop")
+@_agent_home_option
+@click.option("--url", default=None, help="Attach to an existing GWA daemon URL without spawning.")
+@click.option("--port", default=None, type=int, help="Preferred daemon port when spawning or attaching.")
+@click.option("--scale", default=None, type=float, help="Pet window scale factor (e.g., 0.75, 1.0, 1.25, 1.5).")
+@click.option("--no-spawn", is_flag=True, default=False, help="Do not spawn a managed local gwa daemon.")
+def desktop_cmd(
+    agent_home: Path | None,
+    url: str | None,
+    port: int | None,
+    scale: float | None,
+    no_spawn: bool,
+) -> None:
+    """Launch the cross-platform Electron floating desktop pet companion UI."""
+    desktop_dir = resolve_desktop_dir()
+    electron_name = "electron.cmd" if os.name == "nt" else "electron"
+    electron_bin = desktop_dir / "node_modules" / ".bin" / electron_name if desktop_dir else None
+    main_entry = desktop_dir / "dist" / "main" / "index.js" if desktop_dir else None
+
+    if (
+        desktop_dir is None
+        or electron_bin is None
+        or main_entry is None
+        or not electron_bin.is_file()
+        or not main_entry.is_file()
+    ):
+        target = desktop_dir if desktop_dir is not None else Path("desktop")
+        click.echo(
+            f"Desktop UI build not found in '{target}'.\n"
+            "Build it first with:\n"
+            "  cd desktop && npm install && npm run build",
+            err=True,
+        )
+        raise SystemExit(1)
+
+    cmd: list[str] = [str(electron_bin), "."]
+    if agent_home is not None:
+        cmd.extend(["--agent-home", str(agent_home.expanduser().resolve())])
+    if url is not None:
+        cmd.extend(["--url", url])
+    if port is not None:
+        cmd.extend(["--port", str(port)])
+    if scale is not None:
+        cmd.extend(["--scale", str(scale)])
+    if no_spawn:
+        cmd.append("--no-spawn")
+
+    result = subprocess.run(cmd, cwd=str(desktop_dir))
+    raise SystemExit(result.returncode)
+
+
 def register_harness_commands(cli: click.Group) -> None:
     """Register all v2.1 external-agent harness commands and groups onto ``cli``."""
     cli.add_command(init_cmd)
@@ -1839,3 +1963,4 @@ def register_harness_commands(cli: click.Group) -> None:
     cli.add_command(theme_group)
     cli.add_command(voice_group)
     cli.add_command(workspace_group)
+    cli.add_command(desktop_cmd)

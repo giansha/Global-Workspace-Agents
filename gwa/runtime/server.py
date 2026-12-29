@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from gwa import __version__
+from gwa.assets.presets import PresetFetchError, install_pet_preset
 from gwa.cognition.engine import CognitiveEngine, EngineEvent
 from gwa.config import GWAConfig, load_config
 from gwa.mcp.manager import MCPServerConfig
@@ -120,6 +121,13 @@ class UIConfigUpdateRequest(BaseModel):
     active_theme: str | None = None
     muted: bool | None = None
     sleeping: bool | None = None
+
+
+class PetPresetInstallRequest(BaseModel):
+    """Request payload for POST /api/pets/install-preset."""
+
+    preset: str
+    activate: bool = True
 
 
 def _resolve_upload_mime(upload: UploadFile) -> str:
@@ -795,6 +803,23 @@ def create_app(
     @app.get("/api/pets")
     async def pets_list() -> dict[str, Any]:
         return {"pets": [p.to_dict() for p in resolved_engine.asset_manager.list_pets()]}
+
+    @app.post("/api/pets/install-preset")
+    async def pets_install_preset(body: PetPresetInstallRequest) -> dict[str, Any]:
+        try:
+            pet, ui = await asyncio.to_thread(
+                install_pet_preset,
+                resolved_engine.asset_manager,
+                body.preset,
+                activate=False,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except PresetFetchError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        if body.activate:
+            ui = resolved_engine.update_ui_config(active_pet=pet.id)
+        return {"installed": True, "pet": pet.to_dict(), "ui": ui.to_dict()}
 
     @app.get("/api/pets/{pet_id}/assets/{asset_path:path}")
     async def pet_asset(pet_id: str, asset_path: str, request: Request) -> FileResponse:
