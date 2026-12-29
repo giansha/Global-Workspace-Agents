@@ -286,6 +286,7 @@ class CognitiveEngine:
         self._s2_lock = asyncio.Lock()
         self._subscribers: set[asyncio.Queue[EngineEvent]] = set()
         self.activity = ActivityJournal(self.store, self._emit)
+        self._in_flight_autonomous_tool: dict[str, Any] | None = None
 
         metered_llm = _MeteredLLM(self.llm, self.store)
         self._impulses = ImpulseCompetition(metered_llm)  # type: ignore[arg-type]
@@ -690,6 +691,8 @@ class CognitiveEngine:
             media_store=self.media_store,
             vision_enabled=self.config.vision_enabled,
             max_vision_images=self.config.max_vision_images_in_context,
+            live_activity=self.activity.recent(2),
+            in_flight_tool=self._in_flight_autonomous_tool,
         )
 
         # System 1 NEVER exposes message_user (replies go directly into dialogue).
@@ -792,6 +795,8 @@ class CognitiveEngine:
                     media_store=self.media_store,
                     vision_enabled=self.config.vision_enabled,
                     max_vision_images=self.config.max_vision_images_in_context,
+                    live_activity=self.activity.recent(2),
+                    in_flight_tool=self._in_flight_autonomous_tool,
                 )
                 tool_digest = "\n---\n".join(s1_tool_summaries[-5:]) or "(none)"
                 base_messages[0]["content"] += (
@@ -856,7 +861,14 @@ class CognitiveEngine:
 
     async def _execute_autonomous_tool(self, tc: ToolCallRequest) -> ToolResult:
         self.activity.tool_started(tc.name)
-        result = await self._execute_and_log_tool(channel="autonomous", tc=tc)
+        self._in_flight_autonomous_tool = {
+            "name": tc.name,
+            "arguments": dict(tc.arguments) if isinstance(tc.arguments, dict) else {},
+        }
+        try:
+            result = await self._execute_and_log_tool(channel="autonomous", tc=tc)
+        finally:
+            self._in_flight_autonomous_tool = None
         self.activity.tool_finished(success=result.success, summary=result.summary)
         return result
 
@@ -1003,6 +1015,23 @@ class CognitiveEngine:
                     kind = "decision" if step == 0 else "reflection"
                     self.store.append_inner(kind, decision_text)
                     wrote_inner = True
+                elif step == 0 and resp.tool_calls:
+                    top_imp = max(impulses, key=lambda i: i.urge_score, default=None)
+                    early_parts: list[str] = []
+                    if top_imp and top_imp.proposal:
+                        early_parts.append(f"[{top_imp.module}] {top_imp.proposal}")
+                    planned_names = ", ".join(tc.name for tc in resp.tool_calls[:4])
+                    if planned_names:
+                        early_parts.append(f"calling: {planned_names}")
+                    early_decision = " | ".join(early_parts)
+                    if early_decision:
+                        self.store.append_inner(
+                            "decision",
+                            early_decision,
+                            thread_id=top_imp.target_thread_id if top_imp else None,
+                        )
+                        wrote_inner = True
+                        decision_text = early_decision
 
                 if step == 0 and decision_text:
                     self._emit(

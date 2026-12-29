@@ -576,3 +576,95 @@ async def test_system2_populates_inner_stream_on_tool_only_cycle_and_defers_cons
     assert len(thinking) == 1
     assert thinking[0].payload["trace_tag"] == "system2_executive"
 
+
+@pytest.mark.asyncio
+async def test_system1_sees_in_flight_system2_activity_and_tool_arguments_immediately(tmp_path):
+    """When System 2 is mid-tool execution, concurrent System 1 chat must immediately see
+    the live direction, reason, and running tool arguments without waiting for cycle completion."""
+    from gwa.tools.registry import ToolResult, ToolSpec
+
+    cfg = GWAConfig(agent_home=tmp_path / "home")
+    tool_started = asyncio.Event()
+    release_tool = asyncio.Event()
+    captured_s1_system_prompt: list[str] = []
+
+    async def handler(messages, kwargs):
+        tag = kwargs.get("trace_tag", "")
+        if tag.startswith("impulse_"):
+            return LLMResponse(
+                content='{"urge_score": 0.85, "proposal": "Check archaeology news", "target_thread_id": null, "grounding_ref": "seed"}',
+                reasoning="",
+                tool_calls=[],
+                prompt_tokens=5,
+                completion_tokens=5,
+                model="fast",
+            )
+        if tag == "system2_executive":
+            return LLMResponse(
+                content='<activity>{"direction":"核实14万年前骨骼新闻","reason":"刚看到线索，想确认原始论文"}</activity>',
+                reasoning="",
+                tool_calls=[
+                    ToolCallRequest(
+                        id="tc-slow",
+                        name="web_search",
+                        arguments={"query": "14万年前 爪哇岛 古人类骨骼"},
+                        raw_arguments='{"query":"14万年前 爪哇岛 古人类骨骼"}',
+                    )
+                ],
+                prompt_tokens=10,
+                completion_tokens=10,
+                model="main",
+            )
+        if tag == "system1_chat":
+            captured_s1_system_prompt.append(messages[0]["content"])
+            return LLMResponse(
+                content="我此刻正在后台核实14万年前爪哇岛古人类骨骼的新闻呢。",
+                reasoning="",
+                tool_calls=[],
+                prompt_tokens=10,
+                completion_tokens=10,
+                model="main",
+            )
+        return LLMResponse(content="", reasoning="", tool_calls=[], prompt_tokens=1, completion_tokens=1, model="main")
+
+    engine = CognitiveEngine(cfg, llm=ScriptedLLM(handler))
+
+    async def slow_web_search(query: str, max_results: int = 5) -> ToolResult:
+        tool_started.set()
+        await release_tool.wait()
+        return ToolResult(
+            success=True,
+            output=f"Found paper for {query}",
+            summary=f"web_search '{query}' -> 1 result",
+            novelty_score=0.8,
+        )
+
+    engine.registry.register(
+        ToolSpec(
+            name="web_search",
+            description="slow search",
+            parameters={"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+            handler=slow_web_search,
+            source="builtin:web",
+            risk_level="network",
+        )
+    )
+
+    s2_task = asyncio.create_task(engine.run_autonomous_cycle(force=True))
+    await asyncio.wait_for(tool_started.wait(), timeout=3.0)
+
+    # Fire System 1 WHILE System 2's web_search is still executing (not in action_log yet!)
+    reply = await asyncio.wait_for(engine.handle_user_message("你现在在忙什么？"), timeout=2.0)
+    assert "14万年前" in reply.content
+    assert len(captured_s1_system_prompt) == 1
+    sys_prompt = captured_s1_system_prompt[0]
+    assert "核实14万年前骨骼新闻" in sys_prompt
+    assert "刚看到线索，想确认原始论文" in sys_prompt
+    assert "14万年前 爪哇岛 古人类骨骼" in sys_prompt
+    assert "执行中" in sys_prompt
+
+    release_tool.set()
+    s2_res = await asyncio.wait_for(s2_task, timeout=3.0)
+    assert s2_res["interrupted"] is True
+
+

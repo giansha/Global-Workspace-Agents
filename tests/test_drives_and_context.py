@@ -286,3 +286,80 @@ def test_context_builders_english_provenance_and_all_sections(tmp_path):
     assert "max_steps" in snap.lower()
     assert "25m" in snap
     assert "10m" in snap
+
+
+def test_system1_context_syncs_live_activity_approvals_and_autonomous_excerpts(tmp_path):
+    store = StateStore(tmp_path / "state.db")
+    store.initialize()
+    store.append_dialogue("user", "user_input", "你刚才在后台查什么呢？")
+
+    # Background autonomous observation with rich raw search snippet
+    store.append_action(
+        "autonomous",
+        "web_search",
+        '{"query":"14万年前 骨头 考古"}',
+        "web_search [ddgs] '14万年前 骨头 考古' -> 2 results",
+        "1. 海底惊现14万年前远古祖先骨骼，发现于印尼爪哇岛附近淹没的巽他之地。",
+        True,
+        0.8,
+        120,
+    )
+    # 6 subsequent chat tool calls must NOT crowd out the autonomous observation
+    for i in range(6):
+        store.append_action(
+            "chat",
+            "list_files",
+            "{}",
+            f"listed {i}",
+            f"file_{i}.txt",
+            True,
+            0.1,
+            10,
+        )
+
+    # Pending approval waiting for user confirmation
+    store.create_approval(
+        channel="autonomous",
+        tool_name="run_shell",
+        args={"command": "python parse_news.py", "purpose": "解析刚才抓取的考古报道文本"},
+        reason="解析刚才抓取的考古报道文本",
+    )
+
+    live_activity = [
+        {
+            "id": "round-live",
+            "status": "running",
+            "phase": "tool",
+            "direction": "核实14万年前古人类骨骼研究细节",
+            "reason": "看到中文报道提到爪哇岛海底化石，想核对论文出处",
+            "outcome": "",
+            "tools": [
+                {"id": 1, "name": "web_search", "status": "completed", "summary": "web_search -> 2 results"},
+                {"id": 2, "name": "web_fetch", "status": "running", "summary": ""},
+            ],
+        }
+    ]
+    in_flight = {"name": "web_fetch", "arguments": {"url": "https://news.qq.com/rain/a/20250522A09R3400"}}
+
+    msgs = build_system1_messages(
+        "I am WALL-E.",
+        store,
+        recalled=[],
+        language="zh-CN",
+        live_activity=live_activity,
+        in_flight_tool=in_flight,
+    )
+    sys_text = msgs[0]["content"]
+    # Live System 2 direction, reason, and in-flight tool URL are immediately visible
+    assert "核实14万年前古人类骨骼研究细节" in sys_text
+    assert "爪哇岛海底化石" in sys_text
+    assert "https://news.qq.com/rain/a/20250522A09R3400" in sys_text
+    # Pending approval tool & intent are visible
+    assert "python parse_news.py" in sys_text
+    assert "解析刚才抓取的考古报道文本" in sys_text
+    # Autonomous observation & raw excerpt survive despite 6 newer chat actions
+    assert "淹没的巽他之地" in sys_text
+    assert "14万年前 骨头 考古" in sys_text
+    # Source Monitoring preserved: dialogue turns only contain actual user message
+    assert [(m["role"], m["content"]) for m in msgs[1:]] == [("user", "你刚才在后台查什么呢？")]
+

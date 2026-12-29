@@ -726,18 +726,33 @@ class StateStore:
                 conn.execute("ROLLBACK;")
                 raise
 
-    def get_recent_actions(self, limit: int = 10) -> list[ActionEntry]:
+    def get_recent_actions(
+        self,
+        limit: int = 10,
+        *,
+        channel: str | None = None,
+    ) -> list[ActionEntry]:
         if limit <= 0:
             return []
         with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT * FROM (
-                    SELECT * FROM action_log ORDER BY seq_id DESC LIMIT ?
-                ) ORDER BY seq_id ASC
-                """,
-                (limit,),
-            ).fetchall()
+            if channel is None:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM (
+                        SELECT * FROM action_log ORDER BY seq_id DESC LIMIT ?
+                    ) ORDER BY seq_id ASC
+                    """,
+                    (limit,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM (
+                        SELECT * FROM action_log WHERE channel = ? ORDER BY seq_id DESC LIMIT ?
+                    ) ORDER BY seq_id ASC
+                    """,
+                    (channel, limit),
+                ).fetchall()
         return [_row_to_action(r) for r in rows]
 
     # ------------------------------------------------------------------
