@@ -534,13 +534,42 @@ Configuration resolves in order: **defaults < `AGENT_HOME/config.toml` < `GWA_*`
 | `GWA_CHAT_THINKING_MODE` | `off` | CoT budget for fast System 1 chat (`off` \| `low` \| `medium`) |
 | `GWA_EXECUTIVE_THINKING_MODE` | `low` | CoT budget for System 2 Executive (`off` \| `low` \| `medium`) |
 | `GWA_DEFAULT_LANGUAGE` | `zh-CN` | Cold-start template pack (`zh-CN` \| `en`); auto-adapts once user chats |
-| `GWA_TAVILY_API_KEY` | `""` | Optional Tavily key (`web_search` falls back to free `ddgs` if unset) |
+| `GWA_SEARCH_PROVIDER` | `auto` | Web search routing (`auto` \| `tavily` \| `brave` \| `serper` \| `searxng` \| `ddgs`) |
+| `GWA_TAVILY_API_KEY` | `""` | Optional Tavily API key (used automatically when `search_provider="auto"` or `"tavily"`) |
+| `GWA_BRAVE_API_KEY` | `""` | Optional Brave Search API key (`X-Subscription-Token`) |
+| `GWA_SERPER_API_KEY` | `""` | Optional Serper (Google Search API) key |
+| `GWA_SEARXNG_URL` | `""` | Optional self-hosted SearXNG base URL (e.g., `http://127.0.0.1:8080`) |
+| `GWA_SEARCH_PROXY` | `""` | Optional HTTP/SOCKS proxy for `web_search` and `web_fetch` (also honors `HTTPS_PROXY`/`HTTP_PROXY`) |
 | `GWA_SOCIAL_COOLDOWN_SEC` | `900` | Minimum seconds between proactive `message_user` outreach |
 | `GWA_MAX_UNANSWERED_PROACTIVE` | `1` | Max consecutive unsolicited messages before waiting for user reply |
 | `GWA_PROACTIVE_THRESHOLD` | `0.55` | Minimum `social_urge` required to open Proactive Gate |
 | `GWA_MAX_AUTONOMOUS_CYCLES_PER_HOUR` | `20` | Hourly autonomous cycle budget guardrail |
 | `GWA_MAX_DAILY_TOKENS` | `500000` | Daily token cap for autonomous System 2 cycles |
 | `GWA_SHELL_TIMEOUT_SEC` | `30` | Hard timeout per `run_shell` call (kills entire process group) |
+
+<details>
+<summary><strong>Example: Web Search Providers (<code>[search]</code>) & Diagnostics</strong></summary>
+
+By default (`search_provider = "auto"`), `web_search` tries configured API providers in order (`tavily` → `brave` → `serper` → `searxng`) and falls back to zero-key `ddgs`. If `ddgs` is rate-limited or blocked in your network, configure any dedicated provider or proxy in `$AGENT_HOME/config.toml` (or via `GWA_*` env vars):
+
+```toml
+[search]
+provider = "auto"                 # auto | tavily | brave | serper | searxng | ddgs
+tavily_api_key = ""               # or export GWA_TAVILY_API_KEY="tvly-..."
+brave_api_key = ""                # or export GWA_BRAVE_API_KEY="BSA..."
+serper_api_key = ""               # or export GWA_SERPER_API_KEY="..."
+searxng_url = ""                  # e.g. "http://127.0.0.1:8080"
+proxy = ""                        # e.g. "http://127.0.0.1:7890" (or HTTPS_PROXY)
+```
+
+Verify your search setup directly from the CLI:
+
+```bash
+gwa web status
+gwa web test "Global Workspace Theory"
+```
+
+</details>
 
 <details>
 <summary><strong>Example: DashScope / Qwen Dual-Tier Setup</strong></summary>

@@ -48,6 +48,7 @@ Every harness management subcommand accepts `--json`, prints a single JSON docum
 - `gwa pet list|install|install-preset|set|remove|validate [--json]` (built-in preset: `gwa pet install-preset dsh-whale --set`)
 - `gwa theme list|install|set|remove|validate [--json]`
 - `gwa voice status|transcribe|speak [--json]` (supports `openai_compat`, `dashscope`, and `edge_tts`)
+- `gwa web status|test <query> [--json]` (supports `auto`, `tavily`, `brave`, `serper`, `searxng`, and zero-key `ddgs` fallback)
 - `gwa workspace info|files|export [--json]`
 - `gwa desktop [--agent-home PATH] [--url URL] [--port PORT] [--scale FLOAT]` (launches the cross-platform floating desktop pet UI; auto-manages `gwa daemon` per `AGENT_HOME`)
 - `gwa chat [--agent-home PATH] [--url URL]` (auto-discovers `$AGENT_HOME/daemon.port`)
@@ -56,7 +57,7 @@ Every harness management subcommand accepts `--json`, prints a single JSON docum
 
 ```text
 $AGENT_HOME/
-├── config.toml        # GWAConfig + [permissions], [mcp], [vision], [voice], [ui]
+├── config.toml        # GWAConfig + [search], [permissions], [mcp], [vision], [voice], [ui]
 ├── SELF.md            # Persona baseline
 ├── AGENTS.md          # This playbook (refresh via `gwa init --refresh-agents-md`)
 ├── permissions.toml   # Declarative tool permission rules

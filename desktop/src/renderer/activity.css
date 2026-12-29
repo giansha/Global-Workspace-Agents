@@ -97,12 +97,17 @@
   color-mix(in srgb, var(--activity-back) 80%, transparent)); }
 .activity-live h2 { margin: 3px 0 0; }
 
-.activity-live details { margin-top: 3px; }
 .activity-panel summary { list-style: none; cursor: pointer; }
 .activity-panel summary::-webkit-details-marker { display: none; }
-.activity-reason summary { color: var(--gwa-accent); font-size: 12px; padding: 3px 0; width: fit-content; }
-.activity-reason summary::after { content: " ›"; }
-.activity-reason p { color: var(--gwa-bubble-fg); font-size: 12px; max-height: 72px; overflow: auto; overflow-wrap: anywhere; }
+.activity-reason-text {
+  margin: 6px 0 0;
+  color: var(--gwa-bubble-fg);
+  font-size: 12px;
+  line-height: 1.5;
+  max-height: 84px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
 
 .activity-scroll {
   max-height: 272px;

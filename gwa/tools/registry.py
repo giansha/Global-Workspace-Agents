@@ -16,10 +16,11 @@ _APPROVAL_ID_RE = re.compile(r"\b(apr-[0-9a-f]+)\b")
 
 @dataclass(slots=True, frozen=True)
 class ToolContext:
-    """Execution channel and optional thread metadata for a tool invocation."""
+    """Execution channel and optional thread/intent metadata for a tool invocation."""
 
     channel: Literal["chat", "autonomous"]
     thread_id: str | None = None
+    intent: str = ""
 
 
 @dataclass(slots=True)

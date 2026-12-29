@@ -158,12 +158,35 @@ async function applyTheme(themeId: string): Promise<void> {
   }
 }
 
+const POLICY_BOILERPLATE_PATTERNS: RegExp[] = [
+  /^Shell commands in background autonomous cycles require approval/i,
+  /^Tool ['"].+['"] requires approval\.?$/i,
+  /^Default (?:chat|autonomous) policy:/i,
+];
+
+function extractArgIntent(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const key of ["purpose", "intent"]) {
+        const val = parsed[key];
+        if (typeof val === "string" && val.trim()) return val.trim();
+      }
+    }
+  } catch {
+    // Ignore invalid JSON
+  }
+  return "";
+}
+
 function formatArgsPreview(raw: string): string {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const entries = Object.entries(parsed);
-      if (entries.length === 0) return "{}";
+      const allEntries = Object.entries(parsed);
+      if (allEntries.length === 0) return "{}";
+      const filtered = allEntries.filter(([k]) => k !== "purpose" && k !== "intent");
+      const entries = filtered.length > 0 ? filtered : allEntries;
       const lines = entries.map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
       const joined = lines.join("\n");
       return joined.length > 240 ? `${joined.slice(0, 237)}...` : joined;
@@ -172,6 +195,23 @@ function formatArgsPreview(raw: string): string {
     // Use raw string
   }
   return raw.length > 240 ? `${raw.slice(0, 237)}...` : raw;
+}
+
+function formatApprovalIntent(
+  cur: { tool_name: string; args_json: string; reason: string; channel: string },
+  snapshot: DesktopSnapshot,
+): string {
+  const argIntent = extractArgIntent(cur.args_json || "{}");
+  if (argIntent) return argIntent;
+  const rawReason = (cur.reason || "").trim();
+  const isBoilerplate = !rawReason || POLICY_BOILERPLATE_PATTERNS.some((re) => re.test(rawReason));
+  if (!isBoilerplate) return rawReason;
+  const active = snapshot.activity.rounds.find((r) => r.status === "running");
+  const activeCopy = (active?.direction || active?.reason || "").trim();
+  if (activeCopy) return activeCopy;
+  return cur.tool_name === "run_shell"
+    ? "GWA 想执行这条命令以继续当前任务。"
+    : `GWA 请求调用 ${cur.tool_name} 以继续当前任务。`;
 }
 
 function renderAttachmentsStrip(): void {
@@ -533,7 +573,7 @@ function applySnapshot(snapshot: DesktopSnapshot): void {
     approvalCountEl.textContent = `1 / ${snapshot.pendingApprovals.length}`;
     approvalToolEl.textContent = cur.tool_name;
     approvalArgsEl.textContent = formatArgsPreview(cur.args_json || "{}");
-    approvalReasonEl.textContent = cur.reason || "";
+    approvalReasonEl.textContent = formatApprovalIntent(cur, snapshot);
     reportSize();
   }
 

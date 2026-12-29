@@ -37,8 +37,10 @@ DEFAULT_POLICY: dict[str, str] = {"chat": "ask", "autonomous": "deny"}
 
 def canonical_args_hash(tool_name: str, arguments: dict[str, Any]) -> tuple[str, str]:
     """Return ``(tool_name, sha256_hex)`` over canonical sorted-key JSON args."""
+    filtered = {k: v for k, v in arguments.items() if k not in ("purpose", "intent")}
+    target = filtered if filtered else arguments
     canonical = json.dumps(
-        arguments,
+        target,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
@@ -415,7 +417,17 @@ class PermissionEngine:
             )
             return (True, f"allowed by one-time approval: {spec.name}")
 
-        reason = decision.reason or f"Tool '{spec.name}' requires approval."
+        agent_intent = ""
+        if isinstance(arguments, dict):
+            for key in ("purpose", "intent"):
+                raw_intent = arguments.get(key)
+                if isinstance(raw_intent, str) and raw_intent.strip():
+                    agent_intent = raw_intent.strip()
+                    break
+        if not agent_intent and getattr(ctx, "intent", ""):
+            agent_intent = ctx.intent.strip()
+
+        reason = agent_intent or decision.reason or f"Tool '{spec.name}' requires approval."
         approval = self.store.create_approval(
             channel=ctx.channel,
             tool_name=spec.name,

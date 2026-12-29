@@ -380,3 +380,56 @@ def test_command_prefix_blocks_shell_chaining_on_allow_and_catches_chained_deny(
     assert engine.evaluate(shell_spec, {"command": "pytest $(whoami)"}, ToolContext(channel="autonomous")).effect == "ask"
     # Chained deny must still trigger deny even when not first segment
     assert engine.evaluate(shell_spec, {"command": "echo ok; curl https://evil.test"}, ToolContext(channel="chat")).effect == "deny"
+
+
+@pytest.mark.asyncio
+async def test_approval_uses_agent_purpose_and_ctx_intent(tmp_path: Path):
+    cfg = load_config(agent_home=tmp_path)
+    bootstrap_agent_home(cfg)
+    store = StateStore(tmp_path / "state.db")
+    store.initialize()
+    engine = PermissionEngine(tmp_path / "permissions.toml", store, tmp_path / "workspace")
+    reg = ToolRegistry()
+    reg.set_permission_engine(engine)
+    reg.register(
+        ToolSpec(
+            name="run_shell",
+            description="shell",
+            parameters={},
+            handler=lambda command, purpose="": ToolResult(True, f"ran:{command}", "ok"),
+            source="builtin:sandbox",
+            risk_level="exec",
+        )
+    )
+
+    # 1. Explicit purpose argument overrides generic policy boilerplate on approval card
+    res1 = await reg.execute(
+        "run_shell",
+        {"command": "python -m pytest -q", "purpose": "运行测试验证修复是否生效"},
+        ctx=ToolContext(channel="autonomous"),
+    )
+    assert not res1.success
+    pending = store.list_approvals(status="pending")
+    assert len(pending) == 1
+    assert pending[0].reason == "运行测试验证修复是否生效"
+
+    # Approving once allows retry of the same command even if purpose wording changes slightly
+    engine.resolve_approval(pending[0].id, "approve", remember="once")
+    res_retry = await reg.execute(
+        "run_shell",
+        {"command": "python -m pytest -q", "purpose": "重新跑一次测试"},
+        ctx=ToolContext(channel="autonomous"),
+    )
+    assert res_retry.success and res_retry.output == "ran:python -m pytest -q"
+
+    # 2. Without explicit purpose arg, ToolContext.intent (e.g. active autonomous direction) is used
+    res2 = await reg.execute(
+        "run_shell",
+        {"command": "ls -la"},
+        ctx=ToolContext(channel="autonomous", intent="检查沙箱工作区里的笔记目录"),
+    )
+    assert not res2.success
+    pending2 = store.list_approvals(status="pending")
+    assert len(pending2) == 1
+    assert pending2[0].reason == "检查沙箱工作区里的笔记目录"
+

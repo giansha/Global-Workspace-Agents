@@ -180,11 +180,12 @@ def main() -> None:
 
     @app.post("/test/trigger-approval")
     async def trigger_approval() -> dict[str, Any]:
+        intent = "运行单元测试，确认最近改动的沙箱功能没有回归。"
         approval = engine.store.create_approval(
             channel="autonomous",
             tool_name="run_shell",
-            args={"command": "pytest tests/ -q"},
-            reason="Shell command requires explicit confirmation",
+            args={"command": "pytest tests/ -q", "purpose": intent},
+            reason=intent,
         )
         engine._emit(
             "permission_requested",

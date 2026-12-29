@@ -513,3 +513,54 @@ def test_daemon_sync_notification_when_daemon_mocked(tmp_path: Path, monkeypatch
     data = json.loads(r.output)["data"]
     assert data["daemon_synced"] is True
     assert any(method == "POST" and url.endswith("/api/permissions/reload") for method, url in calls)
+
+
+def test_cli_web_status_test_and_doctor_search_check(tmp_path: Path, monkeypatch):
+    import gwa.tools.web as web_module
+
+    runner = CliRunner()
+    home = tmp_path / "home"
+    runner.invoke(cli, ["init", "--agent-home", str(home), "--json"])
+
+    # Default auto status
+    r_st = runner.invoke(cli, ["web", "status", "--agent-home", str(home), "--json"])
+    assert r_st.exit_code == 0, r_st.output
+    st = json.loads(r_st.output)
+    assert st["ok"] is True
+    assert st["data"]["provider"] == "auto"
+    assert st["data"]["ready"] is True
+
+    # Mocked live smoke test via `gwa web test`
+    monkeypatch.setattr(
+        web_module,
+        "_search_ddgs_sync",
+        lambda query, max_results, proxy=None: [
+            {"title": "Smoke", "url": "https://example.com", "snippet": f"hit:{query}"}
+        ],
+    )
+    r_test = runner.invoke(cli, ["web", "test", "gwt", "--agent-home", str(home), "--json"])
+    assert r_test.exit_code == 0, r_test.output
+    td = json.loads(r_test.output)
+    assert td["ok"] is True
+    assert td["data"]["provider"] == "ddgs"
+    assert td["data"]["count"] == 1
+
+    # Secret redaction in inspect + doctor reports error when explicit provider misses key
+    (home / "config.toml").write_text(
+        '[search]\nprovider = "brave"\nbrave_api_key = "bsa-top-secret"\n',
+        encoding="utf-8",
+    )
+    r_insp = runner.invoke(cli, ["inspect", "--agent-home", str(home), "--json"])
+    assert r_insp.exit_code == 0
+    insp = json.loads(r_insp.output)["data"]
+    assert insp["config"]["brave_api_key"] == "***"
+    assert "bsa-top-secret" not in r_insp.output
+    assert insp["search"]["provider"] == "brave"
+
+    (home / "config.toml").write_text('[search]\nprovider = "brave"\n', encoding="utf-8")
+    r_doc = runner.invoke(cli, ["doctor", "--agent-home", str(home), "--json"])
+    assert r_doc.exit_code == 1
+    doc = json.loads(r_doc.output)["data"]
+    search_checks = [c for c in doc["checks"] if c["name"] == "search"]
+    assert len(search_checks) == 1 and search_checks[0]["ok"] is False
+

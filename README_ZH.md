@@ -527,13 +527,42 @@ gwa chat --url http://127.0.0.1:8765 --watch
 | `GWA_CHAT_THINKING_MODE` | `off` | System 1 实时聊天思考预算（`off` \| `low` \| `medium`） |
 | `GWA_EXECUTIVE_THINKING_MODE` | `low` | System 2 Executive 思考预算（`off` \| `low` \| `medium`） |
 | `GWA_DEFAULT_LANGUAGE` | `zh-CN` | 冷启动默认语言包（`zh-CN` \| `en`），用户发言后自动跟随用户语言 |
-| `GWA_TAVILY_API_KEY` | `""` | 可选 Tavily 密钥（未配置自动降级免费 `ddgs` 搜索） |
+| `GWA_SEARCH_PROVIDER` | `auto` | 网络搜索路由（`auto` \| `tavily` \| `brave` \| `serper` \| `searxng` \| `ddgs`） |
+| `GWA_TAVILY_API_KEY` | `""` | 可选 Tavily 密钥（`auto` 模式下优先使用） |
+| `GWA_BRAVE_API_KEY` | `""` | 可选 Brave Search API 密钥（`X-Subscription-Token`） |
+| `GWA_SERPER_API_KEY` | `""` | 可选 Serper（Google Search API）密钥 |
+| `GWA_SEARXNG_URL` | `""` | 可选自建 SearXNG 地址（例如 `http://127.0.0.1:8080`） |
+| `GWA_SEARCH_PROXY` | `""` | 可选 HTTP/SOCKS 代理，同时作用于 `web_search` 与 `web_fetch`（也会自动读取 `HTTPS_PROXY`/`HTTP_PROXY`） |
 | `GWA_SOCIAL_COOLDOWN_SEC` | `900` | 两次主动搭话的最小冷却间隔（秒） |
 | `GWA_MAX_UNANSWERED_PROACTIVE` | `1` | 用户未回复前允许连续主动搭话的最大次数 |
 | `GWA_PROACTIVE_THRESHOLD` | `0.55` | 开放 Proactive Gate 所需的最低 `social_urge` |
 | `GWA_MAX_AUTONOMOUS_CYCLES_PER_HOUR` | `20` | 后台自主探索每小时最大周期数护栏 |
 | `GWA_MAX_DAILY_TOKENS` | `500000` | 每日 Token 上限护栏 |
 | `GWA_SHELL_TIMEOUT_SEC` | `30` | 单次 `run_shell` 硬超时（秒，超时强杀进程组） |
+
+<details>
+<summary><strong>示例：网络搜索 Provider（<code>[search]</code>）配置与诊断</strong></summary>
+
+默认模式（`search_provider = "auto"`）下，`web_search` 会按 `tavily` → `brave` → `serper` → `searxng` 顺序优先使用已配置的搜索 API，未配置密钥时自动降级到零 Key 的免费 `ddgs`。如果当前网络环境访问 `ddgs` 受限或频繁限流，建议在 `$AGENT_HOME/config.toml`（或 `GWA_*` 环境变量）中配置专用搜索服务或代理：
+
+```toml
+[search]
+provider = "auto"                 # auto | tavily | brave | serper | searxng | ddgs
+tavily_api_key = ""               # 或 export GWA_TAVILY_API_KEY="tvly-..."
+brave_api_key = ""                # 或 export GWA_BRAVE_API_KEY="BSA..."
+serper_api_key = ""               # 或 export GWA_SERPER_API_KEY="..."
+searxng_url = ""                  # 例如 "http://127.0.0.1:8080"
+proxy = ""                        # 例如 "http://127.0.0.1:7890"（也会读取 HTTPS_PROXY）
+```
+
+可通过 CLI 快速检查配置并实测网络搜索：
+
+```bash
+gwa web status
+gwa web test "Global Workspace Theory"
+```
+
+</details>
 
 <details>
 <summary><strong>示例：阿里云百炼 DashScope / Qwen 双模型分层配置</strong></summary>

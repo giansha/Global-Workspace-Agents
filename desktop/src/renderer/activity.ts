@@ -118,14 +118,13 @@ export class ActivityPanel {
   private readonly deck = element("activity-deck");
   private readonly peek = element<HTMLButtonElement>("activity-peek");
   private readonly content = element("activity-content");
-  private readonly reason = element<HTMLDetailsElement>("activity-reason");
+  private readonly reasonText = element<HTMLParagraphElement>("activity-reason-text");
   private readonly scroll = element("activity-scroll");
   private readonly history = element("activity-history");
   private readonly tools = element("activity-tools");
   private readonly jump = element<HTMLButtonElement>("activity-jump");
   private readonly fold = element<HTMLButtonElement>("activity-fold");
   private expanded = false;
-  private activeRoundId: string | null = null;
   private clockTimer: number | null = null;
   private clockStartedAt: string | null = null;
 
@@ -186,11 +185,9 @@ export class ActivityPanel {
     text(element("activity-peek-summary"), preview);
     text(element("activity-peek-count"), recent.length ? "展开 · 最近 " + recent.length + " 轮 ›" : "展开活动 ›");
 
-    const roundId = active?.id ?? null;
-    if (this.activeRoundId !== roundId) this.reason.open = false;
-    this.activeRoundId = roundId;
-    this.reason.hidden = !active;
-    text(element("activity-reason-text"), active?.reason || "本轮暂未提供选题依据。");
+    const reasonCopy = active?.reason.trim() ?? "";
+    this.reasonText.hidden = !reasonCopy;
+    text(this.reasonText, reasonCopy);
     if (active && snapshot.online) {
       this.setClock(active.started_at);
     } else {

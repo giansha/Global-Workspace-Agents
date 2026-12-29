@@ -35,10 +35,13 @@ from gwa.permissions.policy import (
 from gwa.skills.manager import SkillManager, _parse_skill_markdown
 from gwa.storage.db import StateStore
 from gwa.tools.registry import ToolContext, ToolResult, ToolSpec
+from gwa.tools.web import build_web_tools, get_search_status
 
 _SECRET_CONFIG_FIELDS: tuple[str, ...] = (
     "api_key",
     "tavily_api_key",
+    "brave_api_key",
+    "serper_api_key",
     "voice_stt_api_key",
     "voice_tts_api_key",
 )
@@ -412,6 +415,7 @@ def _build_local_inspect(cfg: GWAConfig) -> dict[str, Any]:
         "pets": [p.to_dict() for p in asset_mgr.list_pets()],
         "themes": [t.to_dict() for t in asset_mgr.list_themes()],
         "voice": _voice_status_dict(cfg),
+        "search": get_search_status(cfg),
         "workspace": {
             "path": str(home / "workspace"),
             "files": _list_workspace_files_safe(home / "workspace"),
@@ -684,6 +688,22 @@ def doctor_cmd(agent_home: Path | None, as_json: bool) -> None:
             True,
             "ok",
             f"stt={cfg.voice_stt_provider}, tts={cfg.voice_tts_provider}",
+        )
+
+    # 8. Web search provider check
+    ws = get_search_status(cfg)
+    if not ws["ready"]:
+        _add_check("search", False, "error", ws["issue"] or "Web search not ready")
+    elif ws["issue"]:
+        _add_check("search", True, "warn", ws["issue"])
+    else:
+        order_str = " -> ".join(ws["effective_order"]) or "none"
+        proxy_note = ", proxy=set" if ws["proxy_configured"] else ""
+        _add_check(
+            "search",
+            True,
+            "ok",
+            f"provider={ws['provider']} (order: {order_str}{proxy_note})",
         )
 
     healthy = all(bool(c["ok"]) for c in checks)
@@ -1951,6 +1971,66 @@ def desktop_cmd(
     raise SystemExit(result.returncode)
 
 
+# ---------------------------------------------------------------------------
+# Web search group (`gwa web status|test`)
+# ---------------------------------------------------------------------------
+
+
+@click.group("web")
+def web_group() -> None:
+    """Inspect and test web search provider configuration (tavily, brave, serper, searxng, ddgs)."""
+
+
+@web_group.command("status")
+@_agent_home_option
+@_json_option
+def web_status_cmd(agent_home: Path | None, as_json: bool) -> None:
+    """Show configured web search provider, effective fallback order, and config hints."""
+    cfg = _load_cfg_safe("web.status", agent_home, as_json)
+    status = get_search_status(cfg)
+    order = " -> ".join(status["effective_order"]) or "(none)"
+    lines = [
+        f"provider:        {status['provider']}",
+        f"effective_order: {order}",
+        f"ready:           {status['ready']}",
+        f"proxy_configured:{status['proxy_configured']}",
+        "configured_keys: "
+        + ", ".join(f"{k}={'yes' if v else 'no'}" for k, v in status["configured_providers"].items()),
+    ]
+    if status["issue"]:
+        lines.append(f"issue:           {status['issue']}")
+    lines.append(
+        "config_hint:     Configure [search] in $AGENT_HOME/config.toml "
+        "(provider, tavily_api_key, brave_api_key, serper_api_key, searxng_url, proxy) "
+        "or GWA_SEARCH_PROVIDER / GWA_TAVILY_API_KEY / GWA_BRAVE_API_KEY / GWA_SERPER_API_KEY / "
+        "GWA_SEARXNG_URL / GWA_SEARCH_PROXY."
+    )
+    _emit_ok("web.status", status, as_json, message="\n".join(lines))
+
+
+@web_group.command("test")
+@click.argument("query")
+@_agent_home_option
+@click.option("--max-results", default=3, type=int, show_default=True, help="Maximum search results (1-15).")
+@_json_option
+def web_test_cmd(query: str, agent_home: Path | None, max_results: int, as_json: bool) -> None:
+    """Run a live web_search smoke test using the active [search] provider configuration."""
+    cfg = _load_cfg_safe("web.test", agent_home, as_json)
+    specs = {spec.name: spec for spec in build_web_tools(cfg)}
+    search_spec = specs["web_search"]
+    res: ToolResult = asyncio.run(search_spec.handler(query=query, max_results=max_results))
+    if not res.success:
+        _emit_error("web.test", "WEB_SEARCH_FAILED", res.output, as_json, exit_code=1)
+    payload = {
+        "query": query,
+        "provider": (res.data or {}).get("provider", ""),
+        "count": len((res.data or {}).get("results") or []),
+        "results": (res.data or {}).get("results") or [],
+        "summary": res.summary,
+    }
+    _emit_ok("web.test", payload, as_json, message=res.output)
+
+
 def register_harness_commands(cli: click.Group) -> None:
     """Register all v2.1 external-agent harness commands and groups onto ``cli``."""
     cli.add_command(init_cmd)
@@ -1962,5 +2042,6 @@ def register_harness_commands(cli: click.Group) -> None:
     cli.add_command(pet_group)
     cli.add_command(theme_group)
     cli.add_command(voice_group)
+    cli.add_command(web_group)
     cli.add_command(workspace_group)
     cli.add_command(desktop_cmd)

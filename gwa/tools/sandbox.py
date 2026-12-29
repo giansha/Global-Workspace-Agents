@@ -343,7 +343,12 @@ def build_sandbox_tools(workspace_dir: Path, config: GWAConfig) -> list[ToolSpec
             data={"path": rel_dir, "files": entries, "truncated": truncated},
         )
 
-    async def run_shell(command: str, timeout_sec: int | None = None) -> ToolResult:
+    async def run_shell(
+        command: str,
+        purpose: str = "",
+        timeout_sec: int | None = None,
+    ) -> ToolResult:
+        _ = purpose  # Recorded by permission/audit layer as GWA's intent explanation.
         cmd = command.strip()
         if not cmd:
             return ToolResult(
@@ -495,11 +500,21 @@ def build_sandbox_tools(workspace_dir: Path, config: GWAConfig) -> list[ToolSpec
         ),
         ToolSpec(
             name="run_shell",
-            description="Execute a bash command inside workspace/ with minimal environment, timeout, and output cap.",
+            description=(
+                "Execute a bash/shell command inside workspace/ with minimal environment, timeout, and output cap. "
+                "Always provide a brief 1-sentence `purpose` in the user's language explaining what you intend to do."
+            ),
             parameters={
                 "type": "object",
                 "properties": {
                     "command": {"type": "string", "description": "Shell command to execute inside workspace/."},
+                    "purpose": {
+                        "type": "string",
+                        "description": (
+                            "Brief 1-sentence explanation (in the user's language) of your intent for running this "
+                            "command; shown to the user if approval is required."
+                        ),
+                    },
                     "timeout_sec": {"type": "integer", "description": "Optional timeout in seconds (capped by config)."},
                 },
                 "required": ["command"],

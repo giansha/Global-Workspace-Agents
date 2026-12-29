@@ -46,6 +46,8 @@ _LATIN_RE = re.compile(r"[A-Za-z]")
 _SECRET_CONFIG_FIELDS = (
     "api_key",
     "tavily_api_key",
+    "brave_api_key",
+    "serper_api_key",
     "voice_stt_api_key",
     "voice_tts_api_key",
 )
@@ -583,7 +585,18 @@ class CognitiveEngine:
         ctx_channel: Literal["chat", "autonomous"] = (
             "chat" if channel == "chat" else "autonomous"
         )
-        ctx = ToolContext(channel=ctx_channel, thread_id=thread_id)
+        tool_intent = ""
+        if isinstance(tc.arguments, dict):
+            for key in ("purpose", "intent"):
+                raw_intent = tc.arguments.get(key)
+                if isinstance(raw_intent, str) and raw_intent.strip():
+                    tool_intent = raw_intent.strip()
+                    break
+        if not tool_intent and ctx_channel == "autonomous":
+            active_round = self.activity.active
+            if active_round is not None:
+                tool_intent = (active_round.direction or active_round.reason or "").strip()
+        ctx = ToolContext(channel=ctx_channel, thread_id=thread_id, intent=tool_intent)
 
         if self.registry.is_workspace_mutating(tc.name):
             async with self._workspace_lock:
@@ -1168,6 +1181,8 @@ class CognitiveEngine:
             for s in self.skill_manager.list_skills(enabled_only=False)
         ]
 
+        from gwa.tools.web import get_search_status
+
         return {
             "version": __version__,
             "agent_home": str(self.agent_home),
@@ -1192,6 +1207,7 @@ class CognitiveEngine:
                 "tts_voice": self.config.voice_tts_voice,
                 "auto_speak_proactive": self.config.voice_auto_speak_proactive,
             },
+            "search": get_search_status(self.config),
             "workspace": {
                 "path": str(self.workspace_dir),
                 "files": self._list_workspace_files(),

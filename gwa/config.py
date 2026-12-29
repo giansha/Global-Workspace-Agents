@@ -14,6 +14,7 @@ ThinkingMode = Literal["off", "low", "medium"]
 LanguageCode = Literal["zh-CN", "en"]
 VoiceSTTProvider = Literal["disabled", "openai_compat", "dashscope"]
 VoiceTTSProvider = Literal["disabled", "openai_compat", "dashscope", "edge_tts"]
+SearchProvider = Literal["auto", "tavily", "brave", "serper", "searxng", "ddgs"]
 
 
 class GWAConfig(BaseModel):
@@ -34,7 +35,12 @@ class GWAConfig(BaseModel):
     executive_thinking_mode: ThinkingMode = "low"
 
     # External web search
+    search_provider: SearchProvider = "auto"
     tavily_api_key: str = ""
+    brave_api_key: str = ""
+    serper_api_key: str = ""
+    searxng_url: str = ""
+    search_proxy: str = ""
 
     # Language & proactive pacing
     default_language: LanguageCode = "zh-CN"
@@ -100,6 +106,7 @@ _BOOL_ENV_FIELDS: frozenset[str] = frozenset(
 )
 
 _NESTED_TOML_SECTIONS: tuple[str, ...] = (
+    "search",
     "permissions",
     "mcp",
     "vision",
@@ -108,6 +115,12 @@ _NESTED_TOML_SECTIONS: tuple[str, ...] = (
 )
 
 _NESTED_KEY_ALIASES: dict[tuple[str, str], str] = {
+    ("search", "provider"): "search_provider",
+    ("search", "tavily_api_key"): "tavily_api_key",
+    ("search", "brave_api_key"): "brave_api_key",
+    ("search", "serper_api_key"): "serper_api_key",
+    ("search", "searxng_url"): "searxng_url",
+    ("search", "proxy"): "search_proxy",
     ("permissions", "approval_timeout_sec"): "approval_timeout_sec",
     ("mcp", "max_output_bytes"): "mcp_max_output_bytes",
     ("vision", "max_images_in_context"): "max_vision_images_in_context",

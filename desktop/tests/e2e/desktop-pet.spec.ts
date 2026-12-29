@@ -187,7 +187,8 @@ test.describe("GWA Desktop Pet Dual-Window E2E", () => {
     const tick = fetch(daemonUrl + "/api/control/tick", { method: "POST" });
     try {
       await expect(popoverPage.getByTestId("activity-live-title")).toHaveText("查看示例笔记");
-      await popoverPage.getByText("为什么选这个方向").click();
+      await expect(popoverPage.getByText("为什么选这个方向")).toHaveCount(0);
+      await expect(popoverPage.getByTestId("activity-reason-text")).toBeVisible();
       await expect(popoverPage.getByTestId("activity-reason-text")).toHaveText("先确认已有资料，避免重复整理。");
       await expect(popoverPage.getByTestId("activity-tools")).toContainText("执行中");
       await popoverPage.screenshot({ path: path.join(SCREENSHOTS_DIR, "07-activity-live.png") });
@@ -309,6 +310,9 @@ test.describe("GWA Desktop Pet Dual-Window E2E", () => {
     expect(aprResp.ok).toBe(true);
     await expect(popoverPage.getByTestId("approval-card")).toBeVisible({ timeout: 10_000 });
     await expect(popoverPage.locator("#approval-tool-name")).toHaveText("run_shell");
+    await expect(popoverPage.locator("#approval-args")).toContainText("command: pytest tests/ -q");
+    await expect(popoverPage.locator("#approval-args")).not.toContainText("purpose:");
+    await expect(popoverPage.locator("#approval-reason")).toHaveText("运行单元测试，确认最近改动的沙箱功能没有回归。");
     await popoverPage.waitForTimeout(250);
     await popoverPage.screenshot({ path: path.join(SCREENSHOTS_DIR, "05-approval-card.png") });
 

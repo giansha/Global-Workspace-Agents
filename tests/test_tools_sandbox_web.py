@@ -431,3 +431,108 @@ async def test_cognitive_tools_manage_threads_and_proactive_message(tmp_path):
     msg_res = await reg.execute("message_user", {"content": "刚看到个有意思的对比，想听听你怎么看", "thread_id": tid})
     assert msg_res.success is True and len(delivered) == 1
     assert store.get_undelivered_proactive()[0].origin == "proactive_outreach"
+
+
+@pytest.mark.asyncio
+async def test_web_search_ddgs_no_results_retries_and_returns_empty_not_error(tmp_path, monkeypatch):
+    backends_seen: list[str] = []
+
+    class FakeDDGS:
+        def __init__(self, proxy=None, timeout=None):
+            self.proxy = proxy
+            self.timeout = timeout
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def text(self, query, max_results=5, backend="auto"):
+            backends_seen.append(backend)
+            if backend == "auto":
+                raise RuntimeError("No results found.")
+            return [{"title": "考古进展", "href": "https://example.com/bone", "body": "14万年前骨骼研究"}]
+
+    import types
+
+    monkeypatch.setitem(sys.modules, "ddgs", types.SimpleNamespace(DDGS=FakeDDGS))
+    reg = ToolRegistry()
+    for t in build_web_tools(GWAConfig(agent_home=tmp_path)):
+        reg.register(t)
+
+    res = await reg.execute("web_search", {"query": "14万年前 骨头 考古", "max_results": 3})
+    assert res.success is True
+    assert res.data["provider"] == "ddgs"
+    assert len(res.data["results"]) == 1
+    assert backends_seen == ["auto", web_module._DDGS_FALLBACK_BACKEND]
+
+    # When fallback backend also reports "No results found.", return success=True with 0 results (not hard error)
+    class EmptyDDGS(FakeDDGS):
+        def text(self, query, max_results=5, backend="auto"):
+            raise RuntimeError("No results found.")
+
+    monkeypatch.setitem(sys.modules, "ddgs", types.SimpleNamespace(DDGS=EmptyDDGS))
+    empty_res = await reg.execute("web_search", {"query": "zzzyyyxxx-no-hits"})
+    assert empty_res.success is True
+    assert empty_res.data["results"] == []
+    assert "No web results found" in empty_res.output
+
+
+@pytest.mark.asyncio
+async def test_web_search_multi_provider_routing_and_toml_config(tmp_path, monkeypatch):
+    from gwa.config import load_config
+
+    (tmp_path / "config.toml").write_text(
+        '[search]\nprovider = "brave"\nbrave_api_key = "bsa-secret"\nproxy = "http://127.0.0.1:7890"\n',
+        encoding="utf-8",
+    )
+    cfg = load_config(agent_home=tmp_path)
+    assert cfg.search_provider == "brave"
+    assert cfg.brave_api_key == "bsa-secret"
+    assert cfg.search_proxy == "http://127.0.0.1:7890"
+
+    seen: list[tuple[str, str, str | None]] = []
+
+    async def fake_brave(api_key, query, max_results, proxy=None):
+        seen.append(("brave", api_key, proxy))
+        return [{"title": "Brave Hit", "url": "https://brave.test/1", "snippet": "via brave"}]
+
+    async def fake_serper(api_key, query, max_results, proxy=None):
+        seen.append(("serper", api_key, proxy))
+        return [{"title": "Serper Hit", "url": "https://serper.test/1", "snippet": "via serper"}]
+
+    async def fake_searxng(base_url, query, max_results, proxy=None):
+        seen.append(("searxng", base_url, proxy))
+        return [{"title": "SearXNG Hit", "url": "https://searx.test/1", "snippet": "via searxng"}]
+
+    monkeypatch.setattr(web_module, "_search_brave_async", fake_brave)
+    monkeypatch.setattr(web_module, "_search_serper_async", fake_serper)
+    monkeypatch.setattr(web_module, "_search_searxng_async", fake_searxng)
+
+    reg_brave = ToolRegistry()
+    for t in build_web_tools(cfg):
+        reg_brave.register(t)
+    r_b = await reg_brave.execute("web_search", {"query": "archaeology"})
+    assert r_b.success and r_b.data["provider"] == "brave" and "via brave" in r_b.output
+    assert seen[-1] == ("brave", "bsa-secret", "http://127.0.0.1:7890")
+
+    reg_serper = ToolRegistry()
+    for t in build_web_tools(GWAConfig(agent_home=tmp_path, search_provider="auto", serper_api_key="srp-1")):
+        reg_serper.register(t)
+    r_s = await reg_serper.execute("web_search", {"query": "archaeology"})
+    assert r_s.success and r_s.data["provider"] == "serper" and "via serper" in r_s.output
+
+    reg_searx = ToolRegistry()
+    for t in build_web_tools(GWAConfig(agent_home=tmp_path, search_provider="searxng", searxng_url="http://127.0.0.1:8080")):
+        reg_searx.register(t)
+    r_x = await reg_searx.execute("web_search", {"query": "archaeology"})
+    assert r_x.success and r_x.data["provider"] == "searxng" and "via searxng" in r_x.output
+
+    # Explicit provider missing key -> actionable config error
+    reg_missing = ToolRegistry()
+    for t in build_web_tools(GWAConfig(agent_home=tmp_path, search_provider="brave", brave_api_key="")):
+        reg_missing.register(t)
+    r_err = await reg_missing.execute("web_search", {"query": "archaeology"})
+    assert not r_err.success and "GWA_BRAVE_API_KEY" in r_err.output
+
