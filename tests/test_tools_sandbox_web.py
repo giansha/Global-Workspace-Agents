@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shlex
 import signal
+import subprocess
+import sys
 import time
 
 import httpx
 import pytest
 
 from gwa.config import GWAConfig
+from gwa.runtime.lock import is_pid_alive
 from gwa.storage.db import StateStore
 from gwa.tools import (
     ToolRegistry,
@@ -117,7 +121,8 @@ async def test_run_shell_kills_process_group_on_timeout_and_blocks_denylist(tmp_
     ws = tmp_path / "workspace"
     ws.mkdir()
     monkeypatch.setenv("GWA_API_KEY", "sk-super-secret-do-not-leak")
-    cfg = GWAConfig(agent_home=tmp_path, shell_timeout_sec=1, shell_max_output_bytes=200)
+    monkeypatch.setenv("NO_PROXY", "*")
+    cfg = GWAConfig(agent_home=tmp_path, shell_timeout_sec=4, shell_max_output_bytes=200)
     reg = ToolRegistry()
     for t in build_sandbox_tools(ws, cfg):
         reg.register(t)
@@ -126,47 +131,127 @@ async def test_run_shell_kills_process_group_on_timeout_and_blocks_denylist(tmp_
         blocked = await reg.execute("run_shell", {"command": cmd})
         assert blocked.success is False and "blocked" in blocked.output.lower()
 
-    pid_file = ws / "child.pid"
+    def shell_command(*args):
+        return subprocess.list2cmdline(args) if os.name == "nt" else shlex.join(args)
+
+    # Each process writes its own PID before sleeping, so the test proves that
+    # the runner actually started and killed a child and grandchild.
+    sleeper = ws / "sleeper.py"
+    sleeper.write_text(
+        "import os, pathlib, subprocess, sys, time\n"
+        "depth = int(sys.argv[1])\n"
+        "pathlib.Path(f'pid-{depth}').write_text(str(os.getpid()))\n"
+        "if depth: subprocess.Popen([sys.executable, __file__, str(depth - 1)])\n"
+        "time.sleep(30)\n",
+        encoding="utf-8",
+    )
     timed_out = await reg.execute(
         "run_shell",
         {
-            "command": (
-                f"python3 -c 'import os, time; open(\"{pid_file}\", \"w\").write(str(os.getpid())); "
-                "time.sleep(30)' & wait"
-            ),
-            "timeout_sec": 1,
+            "command": shell_command(sys.executable, str(sleeper), "2"),
+            "timeout_sec": 4,
         },
     )
     assert timed_out.success is False and "timeout" in timed_out.output.lower()
-    if pid_file.exists():
-        child_pid = int(pid_file.read_text(encoding="utf-8").strip())
-        # Give the OS a brief moment to reap the killed child process.
-        deadline = time.monotonic() + 2.0
-        alive = True
-        while time.monotonic() < deadline:
-            try:
-                os.kill(child_pid, 0)
-                await asyncio.sleep(0.05)
-            except ProcessLookupError:
-                alive = False
-                break
-        if alive:
-            # Clean up if something unexpectedly survived before failing assertion.
-            os.kill(child_pid, signal.SIGKILL)
-        assert alive is False
+    pid_files = [ws / f"pid-{depth}" for depth in range(3)]
+    all_started = all(path.exists() for path in pid_files)
+    pids = [int(path.read_text(encoding="utf-8")) for path in pid_files if path.exists()]
+    deadline = time.monotonic() + 3.0
+    while any(is_pid_alive(pid) for pid in pids) and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
+    alive = [pid for pid in pids if is_pid_alive(pid)]
+    for pid in alive:
+        os.kill(pid, signal.SIGTERM)
+    assert all_started, "process tree did not fully start"
+    assert not alive, f"processes survived timeout: {alive}"
 
     # Output truncation respects shell_max_output_bytes.
-    noisy = await reg.execute("run_shell", {"command": "python3 -c 'print(\"A\" * 1000)'"})
+    noisy = await reg.execute("run_shell", {"command": shell_command(sys.executable, "-c", "print('A' * 1000)")})
     assert noisy.success is True
     assert len(noisy.output.encode("utf-8")) <= 200
     assert "truncated" in noisy.output
 
     # Minimal environment does not leak API keys.
-    env_check = await reg.execute("run_shell", {"command": "python3 -c 'import os; print(os.environ.get(\"GWA_API_KEY\", \"MISSING\"))'"})
+    env_check = await reg.execute("run_shell", {"command": shell_command(sys.executable, "-c", "import os; print(os.environ.get('GWA_API_KEY', 'MISSING'))")})
     assert env_check.success is True and "MISSING" in env_check.output
+    proxy_check = await reg.execute("run_shell", {"command": shell_command(sys.executable, "-c", "import os; print(os.environ.get('NO_PROXY', 'MISSING'))")})
+    assert proxy_check.success is True and proxy_check.output.strip() == "*"
 
-    ok = await reg.execute("run_shell", {"command": "python3 -c 'print(2+2)'"})
+    ok = await reg.execute("run_shell", {"command": shell_command(sys.executable, "-c", "print(2+2)")})
     assert ok.success is True and "4" in ok.output
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "nt", reason="Windows job object behavior")
+async def test_windows_shell_cancellation_kills_descendants(tmp_path):
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    script = ws / "tree.py"
+    script.write_text(
+        "import os, pathlib, subprocess, sys, time\n"
+        "depth = int(sys.argv[1])\n"
+        "pathlib.Path(f'pid-{depth}').write_text(str(os.getpid()))\n"
+        "if depth: subprocess.Popen([sys.executable, __file__, str(depth - 1)])\n"
+        "time.sleep(30)\n",
+        encoding="utf-8",
+    )
+    reg = ToolRegistry()
+    for tool in build_sandbox_tools(ws, GWAConfig(agent_home=tmp_path, shell_timeout_sec=20)):
+        reg.register(tool)
+    task = asyncio.create_task(reg.execute(
+        "run_shell", {"command": subprocess.list2cmdline([sys.executable, str(script), "2"])}
+    ))
+    pid_files = [ws / f"pid-{depth}" for depth in range(3)]
+    pids = []
+    try:
+        deadline = time.monotonic() + 10
+        while not all(path.exists() for path in pid_files) and time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
+        assert all(path.exists() for path in pid_files), "process tree did not fully start"
+        pids = [int(path.read_text(encoding="utf-8")) for path in pid_files]
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        deadline = time.monotonic() + 3
+        while any(is_pid_alive(pid) for pid in pids) and time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
+        assert not [pid for pid in pids if is_pid_alive(pid)]
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        for pid in pids:
+            if is_pid_alive(pid):
+                os.kill(pid, signal.SIGTERM)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "nt", reason="Windows job object behavior")
+async def test_windows_shell_exit_kills_remaining_descendant(tmp_path):
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    script = ws / "background.py"
+    script.write_text(
+        "import pathlib, subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+        "pathlib.Path('child.pid').write_text(str(child.pid))\n",
+        encoding="utf-8",
+    )
+    reg = ToolRegistry()
+    for tool in build_sandbox_tools(ws, GWAConfig(agent_home=tmp_path, shell_timeout_sec=10)):
+        reg.register(tool)
+    result = await reg.execute(
+        "run_shell", {"command": subprocess.list2cmdline([sys.executable, str(script)])}
+    )
+    assert result.success, result.output
+    child = int((ws / "child.pid").read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 3
+    while is_pid_alive(child) and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
+    alive = is_pid_alive(child)
+    if alive:
+        os.kill(child, signal.SIGTERM)
+    assert not alive
 
 
 @pytest.mark.asyncio

@@ -394,6 +394,9 @@ class LLMClient:
 
         while True:
             kwargs = dict(base_kwargs)
+            # DashScope's Kimi K3.1 Pro rejects the temperature parameter.
+            if model.lower() == "kimi-k3.1-pro" and "dashscope.aliyuncs.com" in self.config.api_base_url.lower():
+                kwargs.pop("temperature", None)
             if current_messages is not None:
                 kwargs["messages"] = current_messages
             thinking_kwargs = self._build_thinking_kwargs(thinking_mode)

@@ -6,6 +6,7 @@ import asyncio
 import os
 import re
 import signal
+import sys
 from pathlib import Path
 
 from gwa.config import GWAConfig
@@ -41,7 +42,10 @@ _DENYLIST_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 
 _TRUNCATION_MARKER_BYTES = b"\n...[truncated]"
 _TRUNCATION_MARKER_CHARS = "\n...[truncated]"
-_SAFE_ENV_KEYS = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TZ")
+_SAFE_ENV_KEYS = (
+    "PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TZ", "NO_PROXY", "no_proxy",
+    "SystemRoot", "ComSpec", "PATHEXT", "TEMP", "TMP",
+)
 
 
 def _resolve_in_workspace(workspace_dir: Path, rel_path: str) -> Path:
@@ -128,6 +132,14 @@ def _truncate_chars(text: str, max_chars: int) -> tuple[str, bool]:
 
 async def _kill_process_group(proc: asyncio.subprocess.Process) -> None:
     """Terminate the entire process group started with ``start_new_session=True``."""
+    if os.name == "nt":
+        # The Windows runner owns a kill-on-close job containing the shell tree.
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        await proc.wait()
+        return
     try:
         pgid = os.getpgid(proc.pid)
         os.killpg(pgid, signal.SIGKILL)
@@ -303,7 +315,7 @@ def build_sandbox_tools(workspace_dir: Path, config: GWAConfig) -> list[ToolSpec
                     if fp.is_symlink() and not fp.resolve().is_relative_to(ws_root):
                         continue
                     rel = fp.relative_to(ws_root)
-                    entries.append(str(rel))
+                    entries.append(rel.as_posix())
                     if len(entries) >= limit:
                         truncated = True
                         break
@@ -322,7 +334,7 @@ def build_sandbox_tools(workspace_dir: Path, config: GWAConfig) -> list[ToolSpec
             output = "\n".join(entries)
             if truncated:
                 output += f"\n...[truncated at {limit} entries]"
-        rel_dir = "." if target == ws_root else str(target.relative_to(ws_root))
+        rel_dir = "." if target == ws_root else target.relative_to(ws_root).as_posix()
         return ToolResult(
             success=True,
             output=output,
@@ -359,14 +371,17 @@ def build_sandbox_tools(workspace_dir: Path, config: GWAConfig) -> list[ToolSpec
 
         proc: asyncio.subprocess.Process | None = None
         try:
-            proc = await asyncio.create_subprocess_shell(
-                cmd,
-                cwd=str(ws_root),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-                env=env,
-                start_new_session=True,
-            )
+            if os.name == "nt":
+                proc = await asyncio.create_subprocess_exec(
+                    sys.executable, str(Path(__file__).with_name("_windows_job.py")), cmd,
+                    cwd=str(ws_root), stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT, env=env,
+                )
+            else:
+                proc = await asyncio.create_subprocess_shell(
+                    cmd, cwd=str(ws_root), stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT, env=env, start_new_session=True,
+                )
             read_task = asyncio.create_task(_read_stream_capped(proc.stdout, max_bytes + 1))
             wait_task = asyncio.create_task(proc.wait())
             done, pending = await asyncio.wait(

@@ -109,6 +109,29 @@ def test_trace_logger_writes_jsonl(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_dashscope_kimi_omits_temperature_but_other_models_keep_it(tmp_path, monkeypatch):
+    cfg = GWAConfig(
+        agent_home=tmp_path, api_key="sk-test",
+        api_base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+        main_model="kimi-k3.1-pro", fast_model="deepseek-v4.1-flash-1214",
+    )
+    client = LLMClient(cfg)
+    seen = []
+
+    async def fake_create(**kwargs):
+        seen.append(kwargs)
+        msg = SimpleNamespace(content="ok", reasoning_content=None, tool_calls=None)
+        return SimpleNamespace(choices=[SimpleNamespace(message=msg)], usage=None)
+
+    monkeypatch.setattr(client._client.chat.completions, "create", fake_create)
+    await client.chat([{"role": "user", "content": "hi"}], tier="main")
+    await client.chat([{"role": "user", "content": "hi"}], tier="fast")
+    assert "temperature" not in seen[0]
+    assert seen[1]["temperature"] == 0.7
+    await client._client.close()
+
+
+@pytest.mark.asyncio
 async def test_client_auto_downgrades_on_400_unknown_thinking_param(tmp_path, monkeypatch):
     """Covers Review Focus #5 (part 1): HTTP 400 on enable_thinking caches fallback to none."""
     cfg = GWAConfig(agent_home=tmp_path, api_key="sk-test", thinking_param_style="auto")

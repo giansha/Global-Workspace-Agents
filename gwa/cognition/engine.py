@@ -491,7 +491,7 @@ class CognitiveEngine:
                 fp = cur_dir / name
                 if fp.is_symlink() and not fp.resolve().is_relative_to(ws_root):
                     continue
-                files.append(str(fp.relative_to(ws_root)))
+                files.append(fp.relative_to(ws_root).as_posix())
                 if len(files) >= max_entries:
                     return files
         return files
