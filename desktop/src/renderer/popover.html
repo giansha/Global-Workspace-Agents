@@ -9,6 +9,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GWA Popover</title>
     <link rel="stylesheet" href="./popover.css" />
+    <link rel="stylesheet" href="./activity.css" />
     <style id="gwa-theme-style"></style>
   </head>
   <body>
@@ -179,6 +180,9 @@
             </div>
 
             <div class="toolbar-right">
+              <button id="btn-open-activity" data-testid="btn-open-activity" class="activity-chip" type="button">
+                活动
+              </button>
               <button
                 id="btn-cancel-record"
                 class="cancel-record-btn hidden"
@@ -204,7 +208,55 @@
           </div>
         </div>
       </section>
+
+      <section id="popover-activity" data-testid="popover-activity" class="activity-panel hidden" aria-label="后台活动">
+        <div id="activity-deck" class="activity-deck">
+          <button id="activity-peek" data-testid="activity-peek" class="activity-glass activity-front" type="button"
+            aria-controls="activity-content" aria-expanded="false">
+            <span class="activity-kicker"><span id="activity-peek-status"></span><time id="activity-peek-time"></time></span>
+            <strong id="activity-peek-title"></strong>
+            <span id="activity-peek-summary" class="activity-preview"></span>
+            <span id="activity-peek-count" class="activity-entry"></span>
+          </button>
+        </div>
+        <div id="activity-content" class="activity-content" hidden>
+          <article class="activity-glass activity-live">
+            <div class="activity-kicker">
+              <span id="activity-live-status" data-testid="activity-live-status" role="status"></span>
+              <time id="activity-live-time"></time>
+            </div>
+            <h2 id="activity-live-title" data-testid="activity-live-title"></h2>
+            <details id="activity-reason" class="activity-reason">
+              <summary>为什么选这个方向</summary>
+              <p id="activity-reason-text" data-testid="activity-reason-text"></p>
+            </details>
+          </article>
+          <div id="activity-scroll" class="activity-scroll" aria-label="工具结果和最近活动">
+            <div id="activity-tools" data-testid="activity-tools" class="activity-rows"></div>
+            <h3>最近活动</h3>
+            <p id="activity-empty" class="activity-empty"></p>
+            <div id="activity-history" data-testid="activity-history" class="activity-rows"></div>
+          </div>
+        </div>
+        <div class="activity-actions">
+          <button id="activity-jump" class="activity-chip activity-jump" type="button" hidden>回到实时</button>
+          <button id="activity-fold" class="activity-chip" type="button" hidden>叠起</button>
+          <button id="activity-chat" data-testid="activity-chat" class="activity-chip" type="button">聊天</button>
+        </div>
+      </section>
     </div>
+
+    <template id="activity-row-template">
+      <details class="activity-glass activity-result">
+        <summary>
+          <span class="activity-glyph" aria-hidden="true"></span>
+          <span class="activity-row-copy"><strong></strong><span></span></span>
+          <time></time>
+          <span class="activity-chevron" aria-hidden="true"></span>
+        </summary>
+        <p></p>
+      </details>
+    </template>
 
     <script type="module" src="./popover.ts"></script>
   </body>

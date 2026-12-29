@@ -1,5 +1,6 @@
 import path from "node:path";
 import { app, protocol } from "electron";
+import { isActivityRound, RECENT_ACTIVITY_LIMIT, type ActivityFeed } from "../shared/activity";
 import type {
   ApprovalItem,
   PetManifest,
@@ -137,8 +138,31 @@ async function main(): Promise<void> {
     return await fetch(`${daemonUrl}${subpath}`, init);
   };
 
+  let activityRequest = 0;
+  const refreshActivity = async (): Promise<void> => {
+    if (!daemonUrl) return;
+    const request = ++activityRequest;
+    try {
+      const resp = await daemonFetch("/api/activity?limit=" + RECENT_ACTIVITY_LIMIT, {
+        signal: AbortSignal.timeout(4000),
+      });
+      if (request !== activityRequest) return;
+      if (resp.status === 404) {
+        store.markActivityUnsupported();
+      } else if (resp.ok) {
+        const feed = (await resp.json()) as ActivityFeed;
+        if (request === activityRequest && Array.isArray(feed?.rounds)) {
+          store.setActivityFeed({ ...feed, rounds: feed.rounds.filter(isActivityRound) });
+        }
+      }
+    } catch {
+      // The last known activity stays readable while the daemon reconnects.
+    }
+  };
+
   const refreshDaemonState = async (): Promise<void> => {
     if (!daemonUrl) return;
+    void refreshActivity();
     try {
       const [petsResp, themesResp, uiResp, stateResp, apprResp] = await Promise.all([
         daemonFetch("/api/pets"),
@@ -276,7 +300,12 @@ async function main(): Promise<void> {
 
   // Resilient single SSE subscription to GET /api/events
   const handleSseEvent = (eventType: string, payload: Record<string, unknown>): void => {
-    if (eventType === "pet_state") {
+    if (eventType === "activity_updated") {
+      if (isActivityRound(payload)) {
+        store.upsertActivityRound(payload);
+        if (payload.status !== "running") void refreshActivity();
+      }
+    } else if (eventType === "pet_state") {
       const nextState = normalizePetState(payload.state);
       store.setServerPetState(nextState);
       if (nextState !== "approval" && store.getSnapshot().pendingApprovals.length > 0) {
@@ -376,6 +405,7 @@ async function main(): Promise<void> {
             }
           }
         }
+        if (!shuttingDown) throw new Error("Daemon event stream closed");
       } catch {
         if (shuttingDown) break;
         store.setOnline(false);

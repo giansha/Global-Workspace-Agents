@@ -5,6 +5,7 @@ import type {
   GWADesktopBridge,
 } from "../shared/types";
 import { DaemonApiClient } from "./api-client";
+import { ActivityPanel } from "./activity";
 import { WavMicrophoneRecorder } from "./audio-recorder";
 
 declare global {
@@ -47,6 +48,9 @@ const btnDeny = document.getElementById("btn-deny") as HTMLButtonElement;
 
 // Expanded chat elements
 const chatSection = document.getElementById("popover-chat") as HTMLElement;
+const btnOpenActivity = document.getElementById("btn-open-activity") as HTMLButtonElement;
+const btnActivityChat = document.getElementById("activity-chat") as HTMLButtonElement;
+const activityPanel = new ActivityPanel(reportSize);
 const historyWrap = document.getElementById("chat-history-wrap") as HTMLDivElement;
 const historyEl = document.getElementById("chat-history") as HTMLDivElement;
 const toolStatusBar = document.getElementById("tool-status-bar") as HTMLDivElement;
@@ -63,6 +67,7 @@ const btnSend = document.getElementById("btn-send") as HTMLButtonElement;
 
 let api = new DaemonApiClient();
 let currentSnapshot: DesktopSnapshot | null = null;
+let showActivity = false;
 let loadedThemeId = "";
 let messages: DialogueMessage[] = [];
 let staged: StagedAttachment[] = [];
@@ -93,7 +98,7 @@ function reportSize(): void {
       ? approvalSection
       : currentSnapshot.popoverMode === "bubble"
         ? bubbleSection
-        : chatSection;
+        : showActivity ? activityPanel.section : chatSection;
   const rect = active.getBoundingClientRect();
   if (rect.width > 0 && rect.height > 0) {
     window.gwaDesktop.resizePopover({
@@ -499,6 +504,9 @@ function applySnapshot(snapshot: DesktopSnapshot): void {
   bubbleSection.classList.add("hidden");
   approvalSection.classList.add("hidden");
   chatSection.classList.add("hidden");
+  if (snapshot.popoverMode !== "expanded" || !showActivity || snapshot.stagedDropFiles.length > 0) {
+    activityPanel.hide();
+  }
 
   if (snapshot.popoverMode === "bubble" && snapshot.transientBubble) {
     bubbleSection.classList.remove("hidden");
@@ -530,21 +538,42 @@ function applySnapshot(snapshot: DesktopSnapshot): void {
   }
 
   if (snapshot.popoverMode === "expanded") {
-    chatSection.classList.remove("hidden");
     if (prevMode !== "expanded") {
       void hydrateDialogue();
-      inputEl.focus();
     }
     if (snapshot.stagedDropFiles.length > 0) {
+      showActivity = false;
       void consumeAnyDroppedImages();
     }
-    updateSendVisibility();
+    if (showActivity) {
+      activityPanel.render(snapshot);
+    } else {
+      chatSection.classList.remove("hidden");
+      if (prevMode !== "expanded") inputEl.focus();
+      updateSendVisibility();
+    }
     reportSize();
   }
 }
 
 // Event bindings
+btnOpenActivity.addEventListener("click", () => {
+  if (!currentSnapshot) return;
+  showActivity = true;
+  applySnapshot(currentSnapshot);
+  activityPanel.focus();
+  void window.gwaDesktop.refreshDaemonState();
+});
+
+btnActivityChat.addEventListener("click", () => {
+  if (!currentSnapshot) return;
+  showActivity = false;
+  applySnapshot(currentSnapshot);
+  inputEl.focus();
+});
+
 bubbleBody.addEventListener("click", () => {
+  showActivity = false;
   const ackId = currentSnapshot?.transientBubble?.id ?? null;
   if (typeof ackId === "number") {
     void api.ackDialogue([ackId]);

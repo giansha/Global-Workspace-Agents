@@ -22,12 +22,10 @@ body {
   align-items: center;
   justify-content: center;
   cursor: grab;
-  transition: transform 140ms ease;
 }
 
 .pet-root.dragging {
   cursor: grabbing;
-  transform: scale(1.03);
 }
 
 .pet-root.drop-hover {

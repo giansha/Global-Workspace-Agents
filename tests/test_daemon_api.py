@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from collections.abc import AsyncIterator
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -74,6 +75,65 @@ class DummyLLM:
 
     async def embed(self, texts):
         return None
+
+
+@pytest.mark.asyncio
+async def test_activity_records_live_tool_progress_and_survives_engine_restart(tmp_path):
+    class ActivityLLM(DummyLLM):
+        async def chat(self, messages, **kwargs):
+            if kwargs.get("trace_tag") != "system2_executive":
+                return await super().chat(messages, **kwargs)
+            if any(message["role"] == "tool" for message in messages):
+                return LLMResponse("Finished.", "", [], 1, 1, "main")
+            return LLMResponse(
+                '<activity>{"direction":"Check the notes","reason":"The available notes are unknown."}</activity>'
+                "\nDo not publish this ordinary text.",
+                "Private reasoning should never reach the activity feed.",
+                [ToolCallRequest("tool-1", "list_files", {}, "{}")],
+                1, 1, "main",
+            )
+
+    cfg = GWAConfig(agent_home=tmp_path / "home")
+    engine = CognitiveEngine(cfg, llm=ActivityLLM())
+    old = datetime.now(timezone.utc) - timedelta(days=1)
+    engine.store.record_autonomous_cycle(now=old)
+    events = engine.subscribe()
+    app = create_app(cfg, engine=engine)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.post("/api/control/tick")).json()["status"] == "completed"
+        feed = (await client.get("/api/activity")).json()
+        assert (await client.get("/api/dialogue")).json() == {"messages": []}
+
+    completed, legacy = feed["rounds"]
+    assert completed["status"] == "completed"
+    assert completed["direction"] == "Check the notes"
+    assert completed["reason"] == "The available notes are unknown."
+    assert completed["tools"][0]["name"] == "list_files"
+    assert completed["tools"][0]["status"] == "completed"
+    assert "listed" in completed["tools"][0]["summary"]
+    assert legacy["status"] == "legacy" and legacy["direction"] == ""
+    assert "Private reasoning" not in json.dumps(feed)
+    assert "ordinary text" not in json.dumps(feed)
+
+    updates = []
+    while not events.empty():
+        event = events.get_nowait()
+        if event.type == "activity_updated":
+            updates.append(event.payload)
+    assert updates[0]["phase"] == "choosing"
+    assert any(update["tools"] and update["tools"][-1]["status"] == "running" for update in updates)
+    assert updates[-1] == completed
+    assert [item["revision"] for item in updates] == list(range(1, len(updates) + 1))
+
+    engine.activity.start(datetime.now(timezone.utc))
+    engine.activity.tool_started("list_files")
+    restarted = create_app(cfg, engine=CognitiveEngine(cfg, llm=DummyLLM()))
+    async with AsyncClient(transport=ASGITransport(app=restarted), base_url="http://test") as client:
+        interrupted, preserved = (await client.get("/api/activity?limit=2")).json()["rounds"]
+    assert interrupted["status"] == "interrupted" and interrupted["outcome"] == "daemon_stopped"
+    assert interrupted["tools"][0]["status"] == "interrupted"
+    assert preserved == completed
 
 
 def _parse_sse_events(body: str) -> list[dict[str, str]]:

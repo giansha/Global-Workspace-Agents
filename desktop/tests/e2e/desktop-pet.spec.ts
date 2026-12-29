@@ -141,6 +141,79 @@ test.describe("GWA Desktop Pet Dual-Window E2E", () => {
     }
   });
 
+  test("moving the pet keeps its configured size", async () => {
+    const { petPage } = await findWindows(electronApp);
+    const petRoot = petPage.getByTestId("pet-root");
+    await expect(petPage.getByTestId("pet-img")).toBeVisible();
+    const readBounds = () => electronApp.evaluate(({ BrowserWindow }) => {
+      const pet = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().endsWith("/pet.html"));
+      if (!pet) throw new Error("Pet window is missing");
+      return pet.getBounds();
+    });
+    const before = await readBounds();
+    const start = { x: before.x + Math.floor(before.width / 2), y: before.y + Math.floor(before.height / 2) };
+    try {
+      await petPage.evaluate(({ x, y }) => window.gwaDesktop.startDrag(x, y), start);
+      await expect(petRoot).toHaveAttribute("data-state", "dragging");
+      await petPage.evaluate(async ({ x, y }) => {
+        for (let offset = 1; offset <= 48; offset++) {
+          window.gwaDesktop.moveDrag(x - offset, y - Math.floor(offset / 3));
+          await window.gwaDesktop.getBootstrap();
+        }
+      }, start);
+      const held = await readBounds();
+      expect(held.x).toBeLessThan(before.x);
+      // Native bounds at fractional DPI may differ by one DIP.
+      expect(Math.abs(held.width - before.width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(held.height - before.height)).toBeLessThanOrEqual(1);
+      await expect(petRoot).toHaveCSS("transform", "none");
+    } finally {
+      await petPage.evaluate(() => window.gwaDesktop.endDrag());
+    }
+    await expect(petRoot).toHaveAttribute("data-state", "idle");
+  });
+
+  test("activity bubbles follow a real daemon cycle and show saved rounds", async () => {
+    const { petPage, popoverPage } = await findWindows(electronApp);
+    const pet = petPage.getByTestId("pet-root");
+    await pet.click();
+    await popoverPage.getByTestId("btn-open-activity").click();
+    const peek = popoverPage.getByTestId("activity-peek");
+    await expect(peek).toBeVisible();
+    await expect(peek).toHaveCSS("backdrop-filter", /blur\(15px\)/);
+    await peek.click();
+    await expect(popoverPage.getByTestId("activity-history")).toBeEmpty();
+
+    const tick = fetch(daemonUrl + "/api/control/tick", { method: "POST" });
+    try {
+      await expect(popoverPage.getByTestId("activity-live-title")).toHaveText("查看示例笔记");
+      await popoverPage.getByText("为什么选这个方向").click();
+      await expect(popoverPage.getByTestId("activity-reason-text")).toHaveText("先确认已有资料，避免重复整理。");
+      await expect(popoverPage.getByTestId("activity-tools")).toContainText("执行中");
+      await popoverPage.screenshot({ path: path.join(SCREENSHOTS_DIR, "07-activity-live.png") });
+    } finally {
+      await fetch(daemonUrl + "/test/release-activity-tool", { method: "POST" });
+    }
+    expect((await tick).ok).toBe(true);
+    const history = popoverPage.getByTestId("activity-history");
+    await expect(history).toContainText("已完成");
+    await history.getByText("查看示例笔记").click();
+    await expect(history).toContainText("listed notes");
+    await expect(history).not.toContainText("mock-private-reasoning");
+    await popoverPage.screenshot({ path: path.join(SCREENSHOTS_DIR, "08-activity-history.png") });
+
+    await pet.click();
+    expect((await fetch(daemonUrl + "/api/control/tick", { method: "POST" })).ok).toBe(true);
+    await popoverPage.reload();
+    await pet.click();
+    await popoverPage.getByTestId("btn-open-activity").click();
+    await expect(peek).toContainText("最近 2 轮");
+    await peek.click();
+    await expect(history.locator("details")).toHaveCount(2);
+    await popoverPage.getByTestId("activity-chat").click();
+    await pet.click();
+  });
+
   test("full dual-state UX: pet sprite, expand, chat, image/screenshot, voice WAV, proactive bubble, approval card, dark theme", async () => {
     const { petPage, popoverPage } = await findWindows(electronApp);
     popoverPage.on("console", (msg) => console.log(`[popover:${msg.type()}]`, msg.text()));

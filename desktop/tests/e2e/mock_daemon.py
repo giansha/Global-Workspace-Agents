@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import os
 import struct
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +15,7 @@ import uvicorn
 
 from gwa.cognition.engine import CognitiveEngine
 from gwa.config import GWAConfig
-from gwa.llm.client import LLMResponse
+from gwa.llm.client import LLMResponse, ToolCallRequest
 from gwa.media.voice import AudioResult, TranscriptResult
 from gwa.runtime.server import create_app
 
@@ -71,6 +73,21 @@ class _MockLLM:
         on_content: Any = None,
         **kwargs: Any,
     ) -> LLMResponse:
+        tag = kwargs.get("trace_tag", "")
+        if tag.startswith("impulse_"):
+            return LLMResponse(
+                '{"urge_score":0.8,"proposal":"查看示例笔记","target_thread_id":"seed-env"}',
+                "", [], 4, 2, tier,
+            )
+        if tag == "system2_executive":
+            if any(message.get("role") == "tool" for message in messages):
+                return LLMResponse("结束本轮。", "", [], 4, 2, tier)
+            return LLMResponse(
+                '<activity>{"direction":"查看示例笔记","reason":"先确认已有资料，避免重复整理。"}</activity>',
+                "mock-private-reasoning",
+                [ToolCallRequest("activity-list", "list_files", {"path": "notes"}, '{"path":"notes"}')],
+                4, 2, tier,
+            )
         last_user = ""
         has_image = False
         for msg in reversed(messages):
@@ -130,12 +147,25 @@ def main() -> None:
         voice_stt_provider="dashscope",
         voice_tts_provider="dashscope",
     )
-    engine = CognitiveEngine(cfg)
-    engine.llm = _MockLLM()  # type: ignore[assignment]
+    engine = CognitiveEngine(cfg, llm=_MockLLM())  # type: ignore[arg-type]
     engine.stt_provider = _MockSTT()
     engine.tts_provider = _MockTTS()
 
     app = create_app(cfg, engine=engine, bind_host="127.0.0.1", bind_port=args.port)
+    release_activity_tool = asyncio.Event()
+    list_files = engine.registry.get("list_files")
+    assert list_files is not None
+
+    async def observed_list_files(path: str = ".", max_entries: int = 100):
+        await asyncio.wait_for(release_activity_tool.wait(), timeout=15)
+        return await list_files.handler(path=path, max_entries=max_entries)
+
+    engine.registry.register(replace(list_files, handler=observed_list_files))
+
+    @app.post("/test/release-activity-tool")
+    async def release_tool() -> dict[str, bool]:
+        release_activity_tool.set()
+        return {"ok": True}
 
     @app.post("/test/trigger-proactive")
     async def trigger_proactive() -> dict[str, Any]:

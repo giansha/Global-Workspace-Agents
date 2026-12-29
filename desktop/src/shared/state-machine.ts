@@ -1,3 +1,4 @@
+import { EMPTY_ACTIVITY, mergeActivityRounds, type ActivityFeed, type ActivityRound } from "./activity";
 import type {
   ApprovalItem,
   BlurGuardFlags,
@@ -84,6 +85,7 @@ export class DualStateStore {
       dragging: false,
       playingAudio: false,
       stagedDropFiles: [],
+      activity: initial?.activity ?? EMPTY_ACTIVITY,
     };
     this.recomputeEffectiveState();
   }
@@ -159,6 +161,30 @@ export class DualStateStore {
   setDragging(dragging: boolean): void {
     if (this.snapshot.dragging === dragging) return;
     this.snapshot.dragging = dragging;
+    this.emit();
+  }
+
+  setActivityFeed(feed: ActivityFeed): void {
+    this.snapshot.activity = {
+      ...feed,
+      rounds: mergeActivityRounds(this.snapshot.activity.rounds, feed.rounds),
+      availability: "ready",
+    };
+    this.emit();
+  }
+
+  markActivityUnsupported(): void {
+    if (this.snapshot.activity.availability === "unsupported") return;
+    this.snapshot.activity = { ...EMPTY_ACTIVITY, availability: "unsupported" };
+    this.emit();
+  }
+
+  upsertActivityRound(round: ActivityRound): void {
+    this.snapshot.activity = {
+      ...this.snapshot.activity,
+      rounds: mergeActivityRounds(this.snapshot.activity.rounds, [round]),
+      availability: "ready",
+    };
     this.emit();
   }
 

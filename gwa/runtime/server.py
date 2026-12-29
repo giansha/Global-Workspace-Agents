@@ -450,6 +450,15 @@ def create_app(
         entries = resolved_engine.store.get_recent_dialogue(limit=limit)
         return {"messages": [asdict(entry) for entry in entries]}
 
+    @app.get("/api/activity")
+    async def activity(limit: int = Query(default=10, ge=1, le=50)) -> dict[str, Any]:
+        return {
+            "rounds": resolved_engine.activity.recent(limit),
+            "paused": scheduler.paused,
+            "sleeping": resolved_engine.is_sleeping,
+            "next_wakeup_at": scheduler.next_wakeup_at,
+        }
+
     @app.post("/api/dialogue/ack")
     async def dialogue_ack(body: AckRequest) -> dict[str, int]:
         acked = resolved_engine.store.ack_dialogue(body.ids)

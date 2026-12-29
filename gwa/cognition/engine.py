@@ -17,6 +17,7 @@ from typing import Any, Literal
 from gwa import __version__
 from gwa.assets.manager import AssetManager, UIConfig
 from gwa.bootstrap import bootstrap_agent_home, get_cold_start_pack
+from gwa.cognition.activity import ActivityJournal
 from gwa.cognition.consolidation import MemoryConsolidator
 from gwa.cognition.context import build_system1_messages, build_system2_snapshot
 from gwa.cognition.drives import DriveEngine, ProactiveGateStatus
@@ -202,9 +203,24 @@ def _build_executive_system_prompt(
             "resting if no action is warranted."
         )
 
+    if is_zh:
+        activity_note = (
+            '在本轮第一次响应中，请附上一段可以给用户看的简短活动说明：'
+            '<activity>{"direction":"所选方向","reason":"选择该方向的一条可说明的依据"}</activity>。'
+            '这段说明只在活动页可见，不是聊天消息。不要包含私有推理、敏感数据或凭空假设的依据。'
+            '在提供说明的同时照常发出工具调用。'
+        )
+    else:
+        activity_note = (
+            'In the first response, include a brief user-facing activity note: '
+            '<activity>{"direction":"chosen direction","reason":"one concrete reason for this choice"}</activity>. '
+            'This appears in the Activity view, separate from chat. Omit private reasoning, sensitive data, '
+            'and unsupported assumptions. Include any tool calls in the same response as usual.'
+        )
     return "\n\n".join(
         [
             header,
+            activity_note,
             "<competing_impulses>\n" + "\n".join(impulse_lines) + "\n</competing_impulses>",
             workspace_snapshot,
         ]
@@ -267,6 +283,7 @@ class CognitiveEngine:
         self._workspace_lock = asyncio.Lock()
         self._s2_lock = asyncio.Lock()
         self._subscribers: set[asyncio.Queue[EngineEvent]] = set()
+        self.activity = ActivityJournal(self.store, self._emit)
 
         metered_llm = _MeteredLLM(self.llm, self.store)
         self._impulses = ImpulseCompetition(metered_llm)  # type: ignore[arg-type]
@@ -824,9 +841,15 @@ class CognitiveEngine:
     # System 2: Epoch-fenced autonomous cognitive cycle
     # ------------------------------------------------------------------
 
+    async def _execute_autonomous_tool(self, tc: ToolCallRequest) -> ToolResult:
+        self.activity.tool_started(tc.name)
+        result = await self._execute_and_log_tool(channel="autonomous", tc=tc)
+        self.activity.tool_finished(success=result.success, summary=result.summary)
+        return result
+
     async def run_autonomous_cycle(self, force: bool = False) -> dict[str, Any]:
         """Run one System 2 autonomous cycle with budget guardrails and epoch fencing."""
-        async with self._s2_lock:
+        async with self._s2_lock, self.activity.scope():
             start_epoch = self.interaction_epoch
             now = _utc_now()
 
@@ -857,6 +880,7 @@ class CognitiveEngine:
             drives = self.drives.update_before_cycle(self.store, now=now)
             self._emit("drive_update", asdict(drives))
             self.store.record_autonomous_cycle(now=now)
+            self.activity.start(now)
 
             language = self._active_language()
             has_grounded = self._has_grounded_discovery()
@@ -870,6 +894,7 @@ class CognitiveEngine:
             # Run Sleep consolidation when pressure is full, unless an urgent proactive
             # sharing window is currently open (let the agent act on it first).
             if drives.consolidation_pressure >= 1.0 and not gate.allowed:
+                self.activity.set_phase("consolidating")
                 cons_res = await self._consolidator.run(language)
                 drives = self.store.get_drives()
                 cons_payload = asdict(cons_res)
@@ -879,6 +904,7 @@ class CognitiveEngine:
                     drives.curiosity >= 0.6
                     or drives.social_urge >= self.config.proactive_threshold
                 )
+                self.activity.finish("consolidated")
                 return {
                     "status": "consolidated",
                     "consolidation": cons_payload,
@@ -911,6 +937,7 @@ class CognitiveEngine:
             impulses = await self._impulses.gather(workspace_snapshot, drives, gate, language)
             for imp in impulses:
                 self._emit("impulse", asdict(imp))
+            self.activity.set_phase("planning")
 
             # Expose message_user ONLY when Proactive Gate passes.
             s2_tools = self.registry.openai_schemas(
@@ -958,6 +985,7 @@ class CognitiveEngine:
                 )
 
                 decision_text = resp.content.strip()
+                self.activity.record_direction(decision_text)
                 if decision_text:
                     kind = "decision" if step == 0 else "reflection"
                     self.store.append_inner(kind, decision_text)
@@ -1011,7 +1039,7 @@ class CognitiveEngine:
                                 summary="message_user blocked (already spoke)",
                             )
                         else:
-                            result = await self._execute_and_log_tool(channel="autonomous", tc=tc)
+                            result = await self._execute_autonomous_tool(tc)
                             if result.success:
                                 spoke_to_user = True
                                 took_action = True
@@ -1024,7 +1052,7 @@ class CognitiveEngine:
                     else:
                         if not self.is_sleeping:
                             self._emit_pet_state("exploring", tc.name)
-                        result = await self._execute_and_log_tool(channel="autonomous", tc=tc)
+                        result = await self._execute_autonomous_tool(tc)
                         took_action = True
                         executed_summaries.append(result.summary)
                         if result.success:
@@ -1085,6 +1113,11 @@ class CognitiveEngine:
                 self._sync_resting_pet_state("system2_done")
 
             next_interval = self.drives.compute_next_interval_sec(drives, took_action=took_action)
+            if interrupted:
+                self.activity.finish("interrupted", "user_intervened")
+            else:
+                outcome = "shared_message" if spoke_to_user else "acted" if took_action else "no_action"
+                self.activity.finish("completed", outcome)
             return {
                 "status": "interrupted" if interrupted else "completed",
                 "suppressed_proactive": suppressed_proactive,

@@ -1,3 +1,5 @@
+import type { ActivityState } from "./activity";
+
 export type PetState =
   | "idle"
   | "thinking"
@@ -114,6 +116,7 @@ export interface DesktopSnapshot {
   dragging: boolean;
   playingAudio: boolean;
   stagedDropFiles: Array<{ name: string; mimeType: string; base64: string }>;
+  activity: ActivityState;
 }
 
 export interface ScreenCaptureResult {

@@ -311,6 +311,13 @@ CREATE TABLE IF NOT EXISTS autonomous_cycles (
 );
 CREATE INDEX IF NOT EXISTS idx_cycles_ts ON autonomous_cycles(ts_epoch);
 
+CREATE TABLE IF NOT EXISTS activity_rounds (
+    id TEXT PRIMARY KEY,
+    started_at TEXT NOT NULL,
+    report_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activity_started ON activity_rounds(started_at DESC);
+
 CREATE TABLE IF NOT EXISTS permission_approvals (
     id TEXT PRIMARY KEY,
     channel TEXT NOT NULL CHECK(channel IN ('chat', 'autonomous')),
@@ -1361,6 +1368,42 @@ class StateStore:
                 (cutoff, ts_epoch),
             ).fetchone()[0]
         return int(count)
+
+    def save_activity_round(self, report: dict[str, Any]) -> None:
+        with self._write_lock, self._connect() as conn:
+            conn.execute(
+                """INSERT INTO activity_rounds(id, started_at, report_json) VALUES (?, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET report_json = excluded.report_json""",
+                (report["id"], report["started_at"], json.dumps(report, ensure_ascii=False)),
+            )
+
+    def recent_activity_rounds(self, limit: int) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT id, started_at, report_json FROM activity_rounds
+                   UNION ALL
+                   SELECT 'legacy-' || c.id, c.created_at, NULL FROM autonomous_cycles c
+                   WHERE NOT EXISTS (
+                       SELECT 1 FROM activity_rounds r WHERE r.started_at = c.created_at
+                   )
+                   ORDER BY started_at DESC, id DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [
+            json.loads(row["report_json"]) if row["report_json"] else {
+                "id": row["id"],
+                "started_at": row["started_at"],
+                "ended_at": None,
+                "revision": 0,
+                "status": "legacy",
+                "phase": "finished",
+                "direction": "",
+                "reason": "",
+                "outcome": "historical_timestamp_only",
+                "tools": [],
+            }
+            for row in rows
+        ]
 
     # ------------------------------------------------------------------
     # Tool permission approvals queue

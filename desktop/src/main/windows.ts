@@ -167,16 +167,17 @@ export class WindowManager {
     }
     const dx = Math.round(screenX - this.dragOriginCursor.x);
     const dy = Math.round(screenY - this.dragOriginCursor.y);
-    const cur = this.petWin.getBounds();
+    const snapshot = this.store.getSnapshot();
     const raw: Rect = {
       x: this.dragOriginWindow.x + dx,
       y: this.dragOriginWindow.y + dy,
-      width: cur.width,
-      height: cur.height,
+      // On fractional DPI, getBounds() can round outward after every move.
+      // Always use the configured size so that rounding cannot accumulate.
+      ...this.configuredPetSize(snapshot),
     };
     // Allow crossing monitor bezels freely during drag; final bounds are clamped on drop
     this.petWin.setBounds(raw);
-    this.repositionPopover(this.store.getSnapshot().popoverMode);
+    this.repositionPopover(snapshot.popoverMode);
   }
 
   endDrag(): void {
@@ -184,10 +185,11 @@ export class WindowManager {
     this.dragOriginCursor = null;
     this.store.setDragging(false);
     if (!this.petWin || this.petWin.isDestroyed()) return;
-    const cur = this.petWin.getBounds();
-    const clamped = clampToWorkArea(cur, this.getDisplayWorkArea(cur));
+    const snapshot = this.store.getSnapshot();
+    const target = { ...this.petWin.getBounds(), ...this.configuredPetSize(snapshot) };
+    const clamped = clampToWorkArea(target, this.getDisplayWorkArea(target));
     this.petWin.setBounds(clamped);
-    this.repositionPopover(this.store.getSnapshot().popoverMode);
+    this.repositionPopover(snapshot.popoverMode);
     if (this.savePosTimer) clearTimeout(this.savePosTimer);
     this.savePosTimer = setTimeout(() => {
       this.instanceStore.savePrefs({ x: clamped.x, y: clamped.y });
@@ -257,12 +259,16 @@ export class WindowManager {
     return disp.workArea;
   }
 
-  private syncPetSize(snapshot: DesktopSnapshot): void {
-    if (!this.petWin || this.petWin.isDestroyed()) return;
-    const target = computePetSize(
+  private configuredPetSize(snapshot: DesktopSnapshot): Size {
+    return computePetSize(
       snapshot.activePet?.default_size ?? { width: 160, height: 160 },
       snapshot.scale,
     );
+  }
+
+  private syncPetSize(snapshot: DesktopSnapshot): void {
+    if (!this.petWin || this.petWin.isDestroyed()) return;
+    const target = this.configuredPetSize(snapshot);
     const cur = this.petWin.getBounds();
     if (cur.width !== target.width || cur.height !== target.height) {
       const next = clampToWorkArea(

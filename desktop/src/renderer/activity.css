@@ -1,0 +1,159 @@
+/* The activity surfaces float independently over the transparent popover. */
+:root {
+  --activity-edge: color-mix(in srgb, var(--gwa-accent) 20%, var(--gwa-surface-alt));
+  --activity-back: color-mix(in srgb, var(--gwa-accent) 11%, var(--gwa-bubble-bg));
+  --activity-shadow: color-mix(in srgb, var(--gwa-bubble-fg) 14%, transparent);
+  --activity-frost: linear-gradient(145deg,
+    color-mix(in srgb, var(--gwa-bubble-bg) 81%, transparent),
+    color-mix(in srgb, var(--gwa-surface-alt) 77%, transparent));
+}
+
+.surface.gwa-bubble, .activity-glass {
+  background: var(--activity-frost);
+  backdrop-filter: blur(15px) saturate(138%);
+  border: 1px solid var(--gwa-bubble-border);
+  border-bottom-color: var(--activity-edge);
+  box-shadow: 0 3px 0 -1px var(--activity-edge), 0 6px 12px var(--activity-shadow);
+}
+
+.activity-panel {
+  width: 340px;
+  max-width: 100%;
+  display: grid;
+  gap: 9px;
+}
+
+.activity-panel [hidden] { display: none !important; }
+
+.activity-glass {
+  color: var(--gwa-bubble-fg);
+  border-radius: 18px 18px 12px 18px;
+  min-width: 0;
+}
+
+.activity-deck {
+  position: relative;
+  isolation: isolate;
+  padding-bottom: 15px;
+}
+
+.activity-deck::before, .activity-deck::after {
+  position: absolute;
+  content: "";
+  height: calc(100% - 15px);
+  z-index: -1;
+  border: 1px solid var(--activity-edge);
+  border-radius: 18px 18px 12px 18px;
+  box-shadow: 0 4px 8px var(--activity-shadow);
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+}
+
+.activity-deck::before {
+  inset: 15px 18px auto 14px;
+  background: color-mix(in srgb, var(--activity-edge) 73%, transparent);
+}
+
+.activity-deck::after {
+  inset: 8px 9px auto 7px;
+  background: color-mix(in srgb, var(--activity-back) 82%, transparent);
+}
+
+.activity-front {
+  font: inherit;
+  width: 100%;
+  padding: 12px 14px;
+  cursor: pointer;
+  text-align: left;
+  display: grid;
+  gap: 3px;
+  position: relative;
+}
+
+.activity-front::after {
+  position: absolute;
+  content: "";
+  width: 9px;
+  height: 9px;
+  right: 22px;
+  bottom: -5px;
+  transform: rotate(45deg);
+  border-right: 1px solid var(--activity-edge);
+  border-bottom: 1px solid var(--activity-edge);
+  border-bottom-right-radius: 2px;
+  background: color-mix(in srgb, var(--gwa-surface-alt) 83%, transparent);
+}
+
+.activity-front:hover { border-color: var(--activity-edge); }
+.activity-front > strong, .activity-live h2 { font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.activity-kicker { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; color: var(--gwa-accent); }
+.activity-kicker, .activity-preview, .activity-entry, .activity-panel time { font-size: 12px; }
+.activity-panel time { color: var(--gwa-muted-fg); font-weight: 400; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.activity-preview { color: var(--gwa-muted-fg); overflow-wrap: anywhere; }
+.activity-entry { color: var(--gwa-accent); margin-top: 3px; }
+.activity-content { display: grid; gap: 9px; }
+.activity-live { padding: 10px 12px; background: linear-gradient(135deg,
+  color-mix(in srgb, var(--gwa-bubble-bg) 80%, transparent),
+  color-mix(in srgb, var(--activity-back) 80%, transparent)); }
+.activity-live h2 { margin: 3px 0 0; }
+
+.activity-live details { margin-top: 3px; }
+.activity-panel summary { list-style: none; cursor: pointer; }
+.activity-panel summary::-webkit-details-marker { display: none; }
+.activity-reason summary { color: var(--gwa-accent); font-size: 12px; padding: 3px 0; width: fit-content; }
+.activity-reason summary::after { content: " ›"; }
+.activity-reason p { color: var(--gwa-bubble-fg); font-size: 12px; max-height: 72px; overflow: auto; overflow-wrap: anywhere; }
+
+.activity-scroll {
+  max-height: 272px;
+  padding: 1px 6px 9px;
+  margin-inline: -6px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--activity-edge) transparent;
+}
+
+.activity-scroll h3 { color: var(--gwa-muted-fg); font-size: 12px; font-weight: 600; margin: 12px 3px 7px; }
+.activity-rows { display: grid; gap: 9px; }
+.activity-rows:empty + h3 { margin-top: 0; }
+.activity-empty { color: var(--gwa-muted-fg); margin: 0 3px; font-size: 12px; }
+.activity-result summary { display: flex; align-items: center; gap: 7px; min-height: 48px; padding: 7px 10px; }
+.activity-result summary:hover { color: var(--gwa-accent); }
+.activity-row-copy { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; line-height: 1.45; }
+.activity-row-copy strong { font-size: 13px; font-weight: 600; }
+.activity-row-copy > span { color: var(--gwa-muted-fg); font-size: 12px; }
+.activity-glyph { width: 15px; flex: 0 0 auto; text-align: center; color: var(--gwa-success); }
+.activity-result[data-status="running"] .activity-glyph { color: var(--gwa-accent); }
+.activity-result[data-status="failed"] .activity-glyph { color: var(--gwa-danger); }
+.activity-result[data-status="interrupted"] .activity-glyph { color: var(--gwa-warning); }
+.activity-result[data-status="legacy"] .activity-glyph { color: var(--gwa-muted-fg); }
+.activity-chevron { height: 6px; width: 6px; flex: 0 0 auto; border-bottom: 1px solid currentColor; border-right: 1px solid currentColor; transform: rotate(-45deg); }
+.activity-result[open] .activity-chevron { transform: rotate(45deg); }
+.activity-result > p {
+  margin: 0 11px 9px 32px;
+  padding-top: 6px;
+  border-top: 1px solid var(--gwa-bubble-border);
+  color: var(--gwa-bubble-fg);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.activity-actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
+.activity-chip {
+  color: var(--gwa-accent);
+  background: color-mix(in srgb, var(--gwa-bubble-bg) 80%, transparent);
+  backdrop-filter: blur(9px);
+  border: 1px solid var(--gwa-bubble-border);
+  border-radius: 999px;
+  min-height: 28px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.activity-chip:hover { background: var(--activity-back); }
+.activity-jump { margin-right: auto; }
