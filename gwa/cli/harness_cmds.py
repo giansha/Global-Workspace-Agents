@@ -124,12 +124,21 @@ def _emit_error(
 
 
 def _daemon_base_url(cfg: GWAConfig) -> str:
-    host = cfg.daemon_host
+    from gwa.runtime.lock import read_daemon_port
+
+    port_info = read_daemon_port(cfg.agent_home.expanduser())
+    if port_info is not None:
+        raw_host = port_info.get("host")
+        host = raw_host if isinstance(raw_host, str) else ""
+        port = int(port_info["port"])
+    else:
+        host = cfg.daemon_host
+        port = cfg.daemon_port
     if host in {"0.0.0.0", "::", ""}:
         host = "127.0.0.1"
     if ":" in host and not host.startswith("["):
         host = f"[{host}]"
-    return f"http://{host}:{cfg.daemon_port}"
+    return f"http://{host}:{port}"
 
 
 def _notify_daemon(

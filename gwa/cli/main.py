@@ -864,11 +864,32 @@ async def _run_daemon_chat(url: str, *, show_watch: bool, show_thinking: bool) -
 
 
 async def _run_embedded(agent_home: Path | None, *, show_watch: bool, show_thinking: bool) -> None:
-    from gwa.cognition.engine import CognitiveEngine
-    from gwa.runtime.scheduler import AdaptiveScheduler
+    from gwa.runtime.lock import RuntimeLockError, acquire_runtime_lock, release_runtime_lock
 
     console = Console()
     cfg = load_config(agent_home=agent_home)
+    try:
+        acquire_runtime_lock(cfg.agent_home, "run")
+    except RuntimeLockError as exc:
+        console.print(str(exc), style="bold red", markup=False)
+        raise SystemExit(1) from None
+
+    try:
+        await _run_embedded_locked(cfg, console=console, show_watch=show_watch, show_thinking=show_thinking)
+    finally:
+        release_runtime_lock(cfg.agent_home)
+
+
+async def _run_embedded_locked(
+    cfg: Any,
+    *,
+    console: Console,
+    show_watch: bool,
+    show_thinking: bool,
+) -> None:
+    from gwa.cognition.engine import CognitiveEngine
+    from gwa.runtime.scheduler import AdaptiveScheduler
+
     engine = CognitiveEngine(cfg)
     scheduler = AdaptiveScheduler(engine, is_sleeping=lambda: engine.is_sleeping)
 
@@ -1014,17 +1035,26 @@ def daemon_cmd(host: str | None, port: int | None, agent_home: Path | None) -> N
     cfg = load_config(agent_home=agent_home)
     bind_host = host or cfg.daemon_host
     bind_port = port if port is not None else cfg.daemon_port
-    app = create_app(cfg)
+    app = create_app(cfg, bind_host=bind_host, bind_port=bind_port)
     uvicorn.run(app, host=bind_host, port=bind_port)
 
 
 @cli.command("chat")
-@click.option("--url", default="http://127.0.0.1:8765", show_default=True, help="GWA daemon base URL.")
+@click.option("--url", default=None, help="GWA daemon base URL (defaults to daemon.port or config).")
+@click.option(
+    "--agent-home",
+    default=None,
+    type=click.Path(path_type=Path),
+    help="Path to persistent AGENT_HOME directory.",
+)
 @click.option("--watch", is_flag=True, default=False, help="Enable live cognitive watch stream.")
 @click.option("--thinking", is_flag=True, default=False, help="Show stripped native CoT reasoning.")
-def chat_cmd(url: str, watch: bool, thinking: bool) -> None:
+def chat_cmd(url: str | None, agent_home: Path | None, watch: bool, thinking: bool) -> None:
     """Connect to a running GWA daemon for interactive chat and live observability."""
-    asyncio.run(_run_daemon_chat(url, show_watch=watch, show_thinking=thinking))
+    from gwa.cli.harness_cmds import _daemon_base_url
+
+    target_url = url if url is not None else _daemon_base_url(load_config(agent_home=agent_home))
+    asyncio.run(_run_daemon_chat(target_url, show_watch=watch, show_thinking=thinking))
 
 
 @cli.command("run")

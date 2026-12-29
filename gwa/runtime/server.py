@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
@@ -26,6 +27,12 @@ from gwa.mcp.manager import MCPServerConfig
 from gwa.media.store import ALLOWED_MIME_TYPES, MAX_AUDIO_BYTES, MediaValidationError
 from gwa.media.voice import VoiceUnavailableError
 from gwa.permissions.policy import PermissionRule
+from gwa.runtime.lock import (
+    acquire_runtime_lock,
+    release_runtime_lock,
+    remove_daemon_port,
+    write_daemon_port,
+)
 from gwa.runtime.scheduler import AdaptiveScheduler
 
 _EXTRA_MIME_TYPES: dict[str, str] = {
@@ -198,10 +205,15 @@ def _list_workspace_files_safe(workspace_dir: Path, max_entries: int = 200) -> l
 def create_app(
     config: GWAConfig | None = None,
     engine: CognitiveEngine | None = None,
+    *,
+    bind_host: str | None = None,
+    bind_port: int | None = None,
 ) -> FastAPI:
     """Build the FastAPI daemon control plane bound to a CognitiveEngine and AdaptiveScheduler."""
     resolved_config = config if config is not None else (engine.config if engine is not None else load_config())
     resolved_engine = engine if engine is not None else CognitiveEngine(resolved_config)
+    effective_host = bind_host if bind_host is not None else resolved_config.daemon_host
+    effective_port = bind_port if bind_port is not None else resolved_config.daemon_port
     scheduler = AdaptiveScheduler(
         resolved_engine,
         is_sleeping=lambda: resolved_engine.is_sleeping,
@@ -209,18 +221,37 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        await resolved_engine.startup()
-        scheduler.start()
+        acquire_runtime_lock(
+            resolved_config.agent_home,
+            "daemon",
+            host=effective_host,
+            port=effective_port,
+        )
         try:
-            yield
+            write_daemon_port(resolved_config.agent_home, effective_host, effective_port)
+            await resolved_engine.startup()
+            scheduler.start()
+            try:
+                yield
+            finally:
+                await scheduler.stop()
+                await resolved_engine.shutdown()
         finally:
-            await scheduler.stop()
-            await resolved_engine.shutdown()
+            remove_daemon_port(resolved_config.agent_home)
+            release_runtime_lock(resolved_config.agent_home)
 
     app = FastAPI(
         title="Global Workspace Agents v2 Daemon",
         version=__version__,
         lifespan=lifespan,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["gwa-desktop://app"],
+        allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization", "Last-Event-ID"],
+        allow_credentials=False,
     )
     app.state.config = resolved_config
     app.state.engine = resolved_engine
@@ -414,6 +445,7 @@ def create_app(
     @app.post("/api/dialogue/ack")
     async def dialogue_ack(body: AckRequest) -> dict[str, int]:
         acked = resolved_engine.store.ack_dialogue(body.ids)
+        resolved_engine._sync_resting_pet_state("dialogue_acked")
         return {"acked": acked}
 
     @app.post("/api/chat")
