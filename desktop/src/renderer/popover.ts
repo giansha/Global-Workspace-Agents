@@ -619,13 +619,32 @@ chatSection.addEventListener("drop", (ev) => {
   }
 });
 
+let pickerOpen = false;
+
 btnUploadImage.addEventListener("click", () => {
+  pickerOpen = true;
   window.gwaDesktop.setBlurGuard({ isUploading: true });
   fileInputEl.value = "";
   fileInputEl.click();
 });
 
+fileInputEl.addEventListener("cancel", () => {
+  pickerOpen = false;
+  window.gwaDesktop.setBlurGuard({ isUploading: false });
+});
+
+window.addEventListener("focus", () => {
+  if (!pickerOpen) return;
+  window.setTimeout(() => {
+    if (pickerOpen && (!fileInputEl.files || fileInputEl.files.length === 0)) {
+      pickerOpen = false;
+      window.gwaDesktop.setBlurGuard({ isUploading: false });
+    }
+  }, 300);
+});
+
 fileInputEl.addEventListener("change", async () => {
+  pickerOpen = false;
   try {
     const files = Array.from(fileInputEl.files ?? []);
     for (const file of files) {

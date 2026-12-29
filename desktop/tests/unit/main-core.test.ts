@@ -96,4 +96,18 @@ describe("daemon port discovery helpers", () => {
     const freePort = await pickFreeLoopbackPort(19876);
     expect(freePort).toBeGreaterThanOrEqual(19876);
   });
+
+  it("handles missing gwa binary spawn ENOENT cleanly without uncaught error", async () => {
+    const { DaemonController } = await import("../../src/main/daemon");
+    const home = makeTempDir();
+    const prevBin = process.env.GWA_CLI_BIN;
+    process.env.GWA_CLI_BIN = "nonexistent-gwa-binary-xyz-99999";
+    try {
+      const ctrl = new DaemonController({ agentHome: home, port: await pickFreeLoopbackPort(24500) });
+      await expect(ctrl.ensureConnected()).rejects.toThrow(/Failed to spawn/);
+    } finally {
+      if (prevBin === undefined) delete process.env.GWA_CLI_BIN;
+      else process.env.GWA_CLI_BIN = prevBin;
+    }
+  });
 });

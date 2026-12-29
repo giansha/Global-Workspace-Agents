@@ -213,8 +213,20 @@ export class DaemonController {
     this.daemonUrl = finalUrl;
     this.ownsDaemon = true;
 
+    const spawnState: { error: Error | null } = { error: null };
+    child.on("error", (err) => {
+      spawnState.error = err;
+    });
+
     const deadline = Date.now() + 15_000;
     while (Date.now() < deadline) {
+      if (spawnState.error) {
+        const msg = spawnState.error.message;
+        await this.stopManagedDaemon();
+        throw new Error(
+          `Failed to spawn '${cmd}' daemon process (${msg}). Ensure gwa is installed on PATH or set GWA_CLI_BIN.`,
+        );
+      }
       if (child.exitCode !== null) {
         throw new Error(
           `Managed gwa daemon exited early (code ${child.exitCode}). Check ${path.join(logsDir, "daemon-desktop.log")}.`,

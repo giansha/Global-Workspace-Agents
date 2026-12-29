@@ -143,6 +143,25 @@ async def test_server_cors_lifespan_port_and_dialogue_ack_resets_pet_state(tmp_p
             assert ack_r.status_code == 200
             assert engine.pet_state == "idle"
 
+            # Audit Important #2: resolving approval emits permission_resolved event
+            q = engine.subscribe()
+            try:
+                apr = engine.store.create_approval("autonomous", "run_shell", {"command": "ls"}, "confirm")
+                res_r = await client.post(
+                    f"/api/approvals/{apr.id}/resolve",
+                    json={"decision": "approve", "remember": "once", "resolved_by": "cli"},
+                )
+                assert res_r.status_code == 200
+                events = []
+                while not q.empty():
+                    events.append(q.get_nowait())
+                assert any(
+                    e.type == "permission_resolved" and e.payload.get("approval_id") == apr.id
+                    for e in events
+                )
+            finally:
+                engine.unsubscribe(q)
+
     assert not (tmp_path / "daemon.port").exists()
     assert not (tmp_path / "runtime.lock").exists()
 

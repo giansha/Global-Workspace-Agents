@@ -277,7 +277,11 @@ async function main(): Promise<void> {
   // Resilient single SSE subscription to GET /api/events
   const handleSseEvent = (eventType: string, payload: Record<string, unknown>): void => {
     if (eventType === "pet_state") {
-      store.setServerPetState(normalizePetState(payload.state));
+      const nextState = normalizePetState(payload.state);
+      store.setServerPetState(nextState);
+      if (nextState !== "approval" && store.getSnapshot().pendingApprovals.length > 0) {
+        void refreshDaemonState();
+      }
     } else if (eventType === "ui_config_updated") {
       store.setUIConfig({
         active_pet: typeof payload.active_pet === "string" ? payload.active_pet : undefined,

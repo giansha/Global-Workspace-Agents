@@ -93,6 +93,15 @@ export class WindowManager {
       webPreferences: sharedWebPreferences,
     });
 
+    for (const win of [this.petWin, this.popoverWin]) {
+      win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      win.webContents.on("will-navigate", (ev, targetUrl) => {
+        if (!targetUrl.startsWith("gwa-desktop://app/")) {
+          ev.preventDefault();
+        }
+      });
+    }
+
     if (process.platform === "darwin") {
       this.petWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       this.popoverWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -165,8 +174,8 @@ export class WindowManager {
       width: cur.width,
       height: cur.height,
     };
-    const clamped = clampToWorkArea(raw, this.getDisplayWorkArea(raw));
-    this.petWin.setBounds(clamped);
+    // Allow crossing monitor bezels freely during drag; final bounds are clamped on drop
+    this.petWin.setBounds(raw);
     this.repositionPopover(this.store.getSnapshot().popoverMode);
   }
 
@@ -175,10 +184,13 @@ export class WindowManager {
     this.dragOriginCursor = null;
     this.store.setDragging(false);
     if (!this.petWin || this.petWin.isDestroyed()) return;
-    const b = this.petWin.getBounds();
+    const cur = this.petWin.getBounds();
+    const clamped = clampToWorkArea(cur, this.getDisplayWorkArea(cur));
+    this.petWin.setBounds(clamped);
+    this.repositionPopover(this.store.getSnapshot().popoverMode);
     if (this.savePosTimer) clearTimeout(this.savePosTimer);
     this.savePosTimer = setTimeout(() => {
-      this.instanceStore.savePrefs({ x: b.x, y: b.y });
+      this.instanceStore.savePrefs({ x: clamped.x, y: clamped.y });
     }, 250);
   }
 

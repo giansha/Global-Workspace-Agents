@@ -709,6 +709,15 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if updated is None:
             raise HTTPException(status_code=404, detail=f"Approval not found: {approval_id}")
+        resolved_engine._emit(
+            "permission_resolved",
+            {
+                "approval_id": approval_id,
+                "decision": body.decision,
+                "status": updated.status,
+                "resolved_by": body.resolved_by,
+            },
+        )
         resolved_engine._sync_resting_pet_state("approval_resolved")
         return asdict(updated)
 
