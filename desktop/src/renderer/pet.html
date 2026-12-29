@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GWA Pet</title>
+    <link rel="stylesheet" href="./pet.css" />
+  </head>
+  <body>
+    <div id="pet-root" data-testid="pet-root" class="pet-root" title="点击对话 · 拖动移动 · 右键菜单">
+      <div class="sprite-stage">
+        <video
+          id="pet-video-a"
+          data-testid="pet-video"
+          class="sprite-media hidden"
+          autoplay
+          loop
+          muted
+          playsinline
+        ></video>
+        <video
+          id="pet-video-b"
+          class="sprite-media hidden"
+          autoplay
+          loop
+          muted
+          playsinline
+        ></video>
+        <img id="pet-img" data-testid="pet-img" class="sprite-media hidden" alt="GWA Pet" draggable="false" />
+        <div id="pet-fallback" class="pet-fallback hidden" aria-hidden="true"></div>
+      </div>
+      <div id="pet-badge" data-testid="pet-badge" class="pet-badge hidden"></div>
+    </div>
+    <script type="module" src="./pet.ts"></script>
+  </body>
+</html>

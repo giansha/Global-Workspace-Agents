@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GWA Popover</title>
+    <link rel="stylesheet" href="./popover.css" />
+    <style id="gwa-theme-style"></style>
+  </head>
+  <body>
+    <div id="popover-shell" class="popover-shell">
+      <!-- Surface 1: Transient Proactive / Reply Speech Bubble -->
+      <section
+        id="popover-bubble"
+        data-testid="popover-bubble"
+        class="surface gwa-bubble bubble-card hidden"
+        role="status"
+      >
+        <div id="bubble-body" class="bubble-body">
+          <p id="popover-bubble-text" data-testid="popover-bubble-text" class="bubble-text"></p>
+        </div>
+        <div class="bubble-actions">
+          <button
+            id="bubble-play"
+            class="icon-btn-sm hidden"
+            type="button"
+            title="播放语音"
+            aria-label="播放语音"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+              <path d="M8 5.14v14l11-7-11-7z" />
+            </svg>
+          </button>
+          <button
+            id="popover-bubble-dismiss"
+            data-testid="popover-bubble-dismiss"
+            class="icon-btn-sm"
+            type="button"
+            title="关闭"
+            aria-label="关闭"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none">
+              <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- Surface 2: Priority Permission Approval Card -->
+      <section
+        id="approval-card"
+        data-testid="approval-card"
+        class="surface gwa-bubble approval-card hidden"
+        role="alertdialog"
+      >
+        <div class="approval-header">
+          <div class="approval-title-row">
+            <span class="approval-dot"></span>
+            <span class="approval-title">工具执行确认</span>
+            <span id="approval-channel" class="approval-pill">对话</span>
+          </div>
+          <span id="approval-queue-count" class="approval-count">1 / 1</span>
+        </div>
+        <div class="approval-body">
+          <code id="approval-tool-name" class="approval-tool"></code>
+          <pre id="approval-args" class="approval-args"></pre>
+          <p id="approval-reason" class="approval-reason"></p>
+        </div>
+        <div class="approval-actions">
+          <button
+            id="btn-approve-once"
+            data-testid="btn-approve-once"
+            class="action-btn primary"
+            type="button"
+          >
+            允许一次
+          </button>
+          <button
+            id="btn-approve-rule"
+            data-testid="btn-approve-rule"
+            class="action-btn secondary"
+            type="button"
+          >
+            记住规则
+          </button>
+          <button
+            id="btn-deny"
+            data-testid="btn-deny"
+            class="action-btn danger"
+            type="button"
+          >
+            拒绝
+          </button>
+        </div>
+      </section>
+
+      <!-- Surface 3: Expanded Dual-State Chat Card (Reference Aesthetic) -->
+      <section
+        id="popover-chat"
+        data-testid="popover-chat"
+        class="surface gwa-bubble chat-card hidden"
+      >
+        <div id="chat-history-wrap" class="chat-history-wrap hidden">
+          <div id="chat-history" data-testid="chat-history" class="chat-history"></div>
+          <div id="tool-status-bar" class="tool-status-bar hidden"></div>
+        </div>
+
+        <div id="notice-banner" class="notice-banner hidden"></div>
+
+        <div id="attachment-strip" data-testid="attachment-strip" class="attachment-strip hidden"></div>
+
+        <div class="composer">
+          <textarea
+            id="chat-input"
+            data-testid="chat-input"
+            class="composer-input"
+            rows="1"
+            placeholder="说点什么…"
+            autocomplete="off"
+          ></textarea>
+
+          <div class="composer-toolbar">
+            <div class="toolbar-left">
+              <input
+                id="file-input"
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                multiple
+                class="sr-only"
+              />
+              <button
+                id="btn-upload-image"
+                data-testid="btn-upload-image"
+                class="tool-icon-btn"
+                type="button"
+                title="上传图片"
+                aria-label="上传图片"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                  <circle cx="8.5" cy="9.5" r="1.5" />
+                  <path d="M21 15l-4.5-4.5L7 20" />
+                </svg>
+              </button>
+
+              <button
+                id="btn-capture-screen"
+                data-testid="btn-capture-screen"
+                class="tool-icon-btn"
+                type="button"
+                title="截取屏幕"
+                aria-label="截取屏幕"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 8a2 2 0 0 1 2-2h2.2l1.3-1.8a1.5 1.5 0 0 1 1.2-.7h2.6a1.5 1.5 0 0 1 1.2.7L15.8 6H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z" />
+                  <circle cx="12" cy="12.5" r="3.2" />
+                </svg>
+              </button>
+
+              <button
+                id="btn-record-voice"
+                data-testid="btn-record-voice"
+                class="tool-icon-btn"
+                type="button"
+                title="语音输入"
+                aria-label="语音输入"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0" />
+                  <path d="M12 18v3" />
+                </svg>
+                <span id="record-timer" class="record-timer hidden">0s</span>
+              </button>
+            </div>
+
+            <div class="toolbar-right">
+              <button
+                id="btn-cancel-record"
+                class="cancel-record-btn hidden"
+                type="button"
+                title="取消录音"
+              >
+                取消
+              </button>
+              <button
+                id="btn-send"
+                data-testid="btn-send"
+                class="send-btn hidden"
+                type="button"
+                title="发送 (Enter)"
+                aria-label="发送"
+              >
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 19V5" />
+                  <path d="M5 12l7-7 7 7" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="./popover.ts"></script>
+  </body>
+</html>
