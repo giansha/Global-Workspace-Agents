@@ -191,3 +191,9 @@ hf_space/
 AGENTS.md
 .markdownlint.json
 .worktrees/
+
+# Desktop Pet UI (Electron/Vite)
+desktop/node_modules/
+desktop/dist/
+desktop/tests/e2e/screenshots/
+desktop/test-results/
