@@ -85,13 +85,15 @@ export function registerDesktopProtocol(
       });
 
       const method = request.method.toUpperCase();
-      const init: RequestInit & { duplex?: "half" } = {
+      const init: RequestInit = {
         method,
         headers: forwardHeaders,
       };
       if (method !== "GET" && method !== "HEAD" && request.body) {
-        init.body = request.body;
-        init.duplex = "half";
+        const buf = await request.arrayBuffer();
+        if (buf.byteLength > 0) {
+          init.body = new Uint8Array(buf);
+        }
       }
 
       try {

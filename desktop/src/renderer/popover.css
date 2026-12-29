@@ -256,6 +256,28 @@ body {
   max-height: 230px;
 }
 
+.chat-history::-webkit-scrollbar,
+.approval-args::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.chat-history::-webkit-scrollbar-track,
+.approval-args::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chat-history::-webkit-scrollbar-thumb,
+.approval-args::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
+  border-radius: 9999px;
+}
+
+.chat-history::-webkit-scrollbar-thumb:hover,
+.approval-args::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.48);
+}
+
 .msg-row {
   display: flex;
   flex-direction: column;

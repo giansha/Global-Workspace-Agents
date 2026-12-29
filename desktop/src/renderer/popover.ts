@@ -20,7 +20,12 @@ interface StagedAttachment {
 }
 
 const shellEl = document.getElementById("popover-shell") as HTMLDivElement;
-const themeStyleEl = document.getElementById("gwa-theme-style") as HTMLStyleElement;
+const themeStyleEl =
+  (document.getElementById("gwa-theme-style") as HTMLStyleElement | null) ??
+  document.createElement("style");
+themeStyleEl.id = "gwa-theme-style";
+// Always move to the end of <head> so dynamic theme tokens override bundled popover.css defaults
+document.head.appendChild(themeStyleEl);
 
 // Bubble elements
 const bubbleSection = document.getElementById("popover-bubble") as HTMLElement;

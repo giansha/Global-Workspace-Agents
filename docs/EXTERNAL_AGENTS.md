@@ -45,10 +45,12 @@ Every harness management subcommand accepts `--json`, prints a single JSON docum
 - `gwa mcp list|add|remove|enable|disable|test|reload [--json]`
 - `gwa skill list|install|remove|enable|disable|show [--json]`
 - `gwa perm list|defaults|add-rule|remove-rule|test|approvals|approve|deny [--json]`
-- `gwa pet list|install|set|remove|validate [--json]`
+- `gwa pet list|install|install-preset|set|remove|validate [--json]` (built-in preset: `gwa pet install-preset dsh-whale --set`)
 - `gwa theme list|install|set|remove|validate [--json]`
-- `gwa voice status|transcribe|speak [--json]`
+- `gwa voice status|transcribe|speak [--json]` (supports `openai_compat`, `dashscope`, and `edge_tts`)
 - `gwa workspace info|files|export [--json]`
+- `gwa desktop [--agent-home PATH] [--url URL] [--port PORT] [--scale FLOAT]` (launches the cross-platform floating desktop pet UI; auto-manages `gwa daemon` per `AGENT_HOME`)
+- `gwa chat [--agent-home PATH] [--url URL]` (auto-discovers `$AGENT_HOME/daemon.port`)
 
 ## `$AGENT_HOME` Layout
 
